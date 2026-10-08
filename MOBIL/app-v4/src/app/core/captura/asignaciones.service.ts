@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 
-import { CatalogQueryService } from '../catalog/catalog-query.service';
+import { CatalogQueryService, OpcionCatalogo } from '../catalog/catalog-query.service';
 import { DatabaseService } from '../db/database.service';
 import { FechaService } from './fecha.service';
 
@@ -72,6 +72,44 @@ export interface AsignacionAmLocal {
    */
   fincaId: number | null;
   origen: 'servidor' | 'local';
+  /**
+   * Estado del AM en la cola de ESTE equipo (solo filas locales). `null` si
+   * ya no esta en la cola: se envio y se purgo, o se descarto.
+   */
+  estadoCola?: string | null;
+}
+
+/**
+ * Opciones del selector de personas de una tarea, con id = POSICION en la
+ * lista y no `personalId`.
+ *
+ * Con el id por persona, la misma persona dos veces en la tarea (un AM local
+ * huerfano y el del servidor, o dos capturas) compartia el id: marcar una
+ * marcaba la otra y se enviaban dos cierres contra el mismo trabajador. Con la
+ * posicion cada fila se elige sola. El llamador guarda el arreglo con el que
+ * abrio la ventana para traducir las posiciones de vuelta.
+ */
+export function opcionesDePersonas(asignaciones: AsignacionAmLocal[]): OpcionCatalogo[] {
+  const veces = new Map<number, number>();
+  for (const a of asignaciones) {
+    veces.set(a.personalId, (veces.get(a.personalId) ?? 0) + 1);
+  }
+  return asignaciones.map((a, i) => {
+    const partes: string[] = [];
+    if (a.origen === 'local') {
+      partes.push('Cargada en este equipo, sin enviar');
+    }
+    if ((veces.get(a.personalId) ?? 0) > 1) {
+      partes.push(
+        a.horaApertura ? `Repetida · abierta a las ${a.horaApertura}` : 'Repetida · sin hora de apertura',
+      );
+    }
+    return {
+      id: i,
+      nombre: a.trabajador,
+      detalle: partes.length > 0 ? partes.join(' · ') : undefined,
+    };
+  });
 }
 
 export interface AmAbierto {
@@ -170,6 +208,9 @@ export class AsignacionesService {
          FROM am_persona_local a
         WHERE a.personal_id = ? AND a.fecha = ?
           AND NOT EXISTS (
+            SELECT 1 FROM sync_queue q WHERE q.guid = a.guid AND q.estado = 'RECHAZADO'
+          )
+          AND NOT EXISTS (
             SELECT 1 FROM pm_cierre_local p
              WHERE p.trabajador_id = a.personal_id
                AND p.fecha         = a.fecha
@@ -232,9 +273,13 @@ export class AsignacionesService {
     const db = await this.database.abrir();
     const r = await db.query(
       `SELECT a.guid, a.personal_id, a.fecha, a.lote_id, a.subtarea_id, a.modulos,
-              a.captura_guid, a.created_at
+              a.captura_guid, a.created_at, q.estado AS estado_cola
          FROM am_persona_local a
+         LEFT JOIN sync_queue q ON q.guid = a.guid
         WHERE a.fecha = ?
+          -- Un AM rechazado no existe en el servidor: cerrarlo se rechaza
+          -- tambien. Si se corrige vuelve a PENDIENTE y reaparece solo.
+          AND (q.estado IS NULL OR q.estado <> 'RECHAZADO')
           AND NOT EXISTS (
             SELECT 1 FROM pm_cierre_local p
              WHERE p.trabajador_id = a.personal_id
@@ -277,9 +322,22 @@ export class AsignacionesService {
         horaApertura: this.fechas.horaLocalDeIso(String(f['created_at'])),
         fincaId: null,
         origen: 'local',
+        estadoCola: f['estado_cola'] == null ? null : String(f['estado_cola']),
       });
     }
     return salida;
+  }
+
+  /**
+   * Con respuesta del servidor, el espejo local solo aporta lo que el servidor
+   * TODAVIA no puede conocer: AM pendientes o en envio. Un AM ya confirmado lo
+   * lista el servidor si sigue abierto; si no lo lista es que se cerro (quizas
+   * desde otro equipo), y uno que ya no esta en la cola fue descartado. Antes
+   * esos dos casos seguian apareciendo como "Cargada en este equipo, sin
+   * enviar" y duplicaban a la persona.
+   */
+  soloSinConfirmar(locales: AsignacionAmLocal[]): AsignacionAmLocal[] {
+    return locales.filter((a) => a.estadoCola === 'PENDIENTE' || a.estadoCola === 'ENVIANDO');
   }
 
   /** Higiene: el espejo local no es un histórico, se poda. */

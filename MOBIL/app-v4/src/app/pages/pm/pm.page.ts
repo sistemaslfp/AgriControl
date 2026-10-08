@@ -30,7 +30,11 @@ import {
 } from 'ionicons/icons';
 
 import { ApiService } from '../../core/api/api.service';
-import { AsignacionAmLocal, AsignacionesService } from '../../core/captura/asignaciones.service';
+import {
+  AsignacionAmLocal,
+  AsignacionesService,
+  opcionesDePersonas,
+} from '../../core/captura/asignaciones.service';
 import { AppConfigService } from '../../core/config/app-config.service';
 import { BootstrapService } from '../../core/bootstrap/bootstrap.service';
 import {
@@ -154,6 +158,8 @@ export class PmPage implements OnInit {
 
   // --- Asignaciones ---
   readonly disponibles = signal<AsignacionAmLocal[]>([]);
+  /** Las filas tal como se ofrecieron en la ventana de personas abierta. */
+  private personasAbiertas: AsignacionAmLocal[] = [];
   readonly elegidas = signal<CierrePm[]>([]);
   readonly cargandoLista = signal(false);
   readonly listaDesdeServidor = signal(false);
@@ -431,7 +437,7 @@ export class PmPage implements OnInit {
     // que sin este filtro un AM de cosecha capturado en este equipo y todavía
     // sin enviar seguiría apareciendo aquí.
     const sePesan = await this.catalogo.subtareasQueSePesan();
-    const locales = (await this.asignaciones.abiertasLocales(fecha)).filter(
+    let locales = (await this.asignaciones.abiertasLocales(fecha)).filter(
       (a) => !sePesan.has(a.subtareaId),
     );
     let delServidor: AsignacionAmLocal[] = [];
@@ -457,6 +463,7 @@ export class PmPage implements OnInit {
           origen: 'servidor' as const,
         }));
         this.listaDesdeServidor.set(true);
+        locales = this.asignaciones.soloSinConfirmar(locales);
       } catch (e) {
         this.listaDesdeServidor.set(false);
         this.errorLista.set(
@@ -589,14 +596,13 @@ export class PmPage implements OnInit {
     this.grupoActivo.set(g.clave);
     this.selectorTitulo.set(g.subtarea);
     this.selectorMultiple.set(true);
-    this.selectorOpciones.set(
-      g.asignaciones.map((a) => ({
-        id: a.personalId,
-        nombre: a.trabajador,
-        detalle: a.origen === 'local' ? 'Cargada en este equipo, sin enviar' : undefined,
-      })),
+    this.selectorOpciones.set(opcionesDePersonas(g.asignaciones));
+    // Seleccion por POSICION, no por persona: ver opcionesDePersonas().
+    this.personasAbiertas = [...g.asignaciones];
+    const elegidas = new Set(this.elegidasDe(g).map((a) => this.clave(a)));
+    this.selectorSeleccion.set(
+      g.asignaciones.flatMap((a, i) => (elegidas.has(this.clave(a)) ? [i] : [])),
     );
-    this.selectorSeleccion.set(this.elegidasDe(g).map((a) => a.personalId));
     this.selectorVacio.set('Esta tarea no tiene personas por cerrar.');
     this.selectorBuscador.set(null);
     this.selectorAbierto.set(true);
@@ -610,20 +616,26 @@ export class PmPage implements OnInit {
    * vuelve a abrir la ventana para sumar una persona mas.
    */
   private aplicarPersonas(g: GrupoTareaAm, ids: number[]): void {
-    const quedan = new Set(ids);
+    // `ids` son posiciones en la lista con la que se abrio la ventana.
+    const quedan = new Set(
+      ids
+        .map((i) => this.personasAbiertas[i])
+        .filter((a): a is AsignacionAmLocal => a !== undefined)
+        .map((a) => this.clave(a)),
+    );
     const delGrupo = new Set(g.asignaciones.map((a) => this.clave(a)));
     const previas = new Map(
       this.elegidas()
         .filter((c) => delGrupo.has(this.clave(c.asignacion)))
-        .map((c) => [c.asignacion.personalId, c] as const),
+        .map((c) => [this.clave(c.asignacion), c] as const),
     );
 
     // Se conserva el orden: primero lo de otras tareas, despues esta tarea.
     const otras = this.elegidas().filter((c) => !delGrupo.has(this.clave(c.asignacion)));
     const nuevas = g.asignaciones
-      .filter((a) => quedan.has(a.personalId))
+      .filter((a) => quedan.has(this.clave(a)))
       .map(
-        (a) => previas.get(a.personalId) ?? { asignacion: a, cantidad: '', comentario: '' },
+        (a) => previas.get(this.clave(a)) ?? { asignacion: a, cantidad: '', comentario: '' },
       );
 
     this.elegidas.set([...otras, ...nuevas]);

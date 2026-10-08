@@ -103,6 +103,7 @@ export class SyncQueueService {
     await this.clock.cargar();
     await this.recuperarEnviando();
     await this.purgarEnviadosViejos();
+    await this.limpiarEspejoDescartados();
     await this.refrescarConteo();
 
     await this.asegurarRuta();
@@ -726,6 +727,7 @@ export class SyncQueueService {
     if ((r.changes?.changes ?? 0) === 0) {
       return { error: 'Ese registro ya no esta rechazado.' };
     }
+    await this.olvidarEspejo(String(fila['tipo']), guid, String(fila['payload']));
     await this.database.persistir();
     await this.refrescarConteo();
     return { ok: true };
@@ -774,9 +776,116 @@ export class SyncQueueService {
     if ((r.changes?.changes ?? 0) === 0) {
       return { error: 'Ese registro ya no esta pendiente: puede que se haya enviado recien.' };
     }
+    await this.olvidarEspejo(String(fila['tipo']), guid, String(fila['payload']));
     await this.database.persistir();
     await this.refrescarConteo();
     return { ok: true };
+  }
+
+  /**
+   * Borra del telefono todo rastro de un registro descartado.
+   *
+   * Descartar solo sacaba la fila de `sync_queue`; los espejos locales que
+   * alimentan las pantallas quedaban intactos. Consecuencias reales:
+   * - AM descartado: la persona seguia en PM/Cosecha como "Cargada en este
+   *   equipo, sin enviar". Al volver a cargarla aparecia DOS veces.
+   * - PM/Cosecha descartado: `pm_cierre_local` seguia dando la tarea por
+   *   cerrada y no volvia a la lista.
+   * - Postcosecha: la partida o la etapa seguian como cargadas.
+   *
+   * Los guid son UUID, asi que borrar por guid en las tres tablas que se
+   * indexan por el no puede tocar otra cosa. Idempotente: se reaplica al
+   * arrancar sobre los descartes viejos (`limpiarEspejoDescartados`).
+   */
+  private async olvidarEspejo(tipo: string, guid: string, payloadJson: string): Promise<void> {
+    const db = await this.database.abrir();
+    await db.run(`DELETE FROM am_persona_local WHERE guid = ?;`, [guid]);
+    await db.run(`DELETE FROM pm_cierre_local  WHERE guid = ?;`, [guid]);
+
+    let p: Record<string, unknown> = {};
+    try {
+      p = JSON.parse(payloadJson) as Record<string, unknown>;
+    } catch {
+      p = {};
+    }
+    const proceso = String(p['proceso_guid'] ?? '');
+    const etapa = String(p['etapa'] ?? '');
+
+    switch (tipo) {
+      case 'pc_proceso':
+        await db.run(`DELETE FROM pc_etapa_local   WHERE proceso_guid = ?;`, [guid]);
+        await db.run(`DELETE FROM pc_calidad_local WHERE proceso_guid = ?;`, [guid]);
+        await db.run(`DELETE FROM pc_proceso_local WHERE guid = ?;`, [guid]);
+        break;
+      case 'pc_etapa':
+        await db.run(`DELETE FROM pc_etapa_local WHERE proceso_guid = ? AND etapa = ?;`, [
+          proceso,
+          etapa,
+        ]);
+        break;
+      case 'pc_calidad_ferm':
+        await db.run(
+          `DELETE FROM pc_calidad_local WHERE proceso_guid = ? AND etapa = 'fermentado';`,
+          [proceso],
+        );
+        break;
+      case 'pc_calidad_sec':
+        await db.run(`DELETE FROM pc_calidad_local WHERE proceso_guid = ? AND etapa = ?;`, [
+          proceso,
+          etapa,
+        ]);
+        break;
+      case 'pc_resultado':
+        // El peso final era lo que cerraba la partida aqui: sin el, vuelve a abierta.
+        await db.run(`UPDATE pc_proceso_local SET cerrada = 0 WHERE guid = ?;`, [proceso]);
+        break;
+    }
+  }
+
+  /**
+   * Repasa los descartes ya asentados en `sync_audit` y limpia sus espejos.
+   * Cubre los telefonos que descartaron antes de este arreglo: sin esto, los
+   * repetidos que ya existen no se irian nunca.
+   */
+  private async limpiarEspejoDescartados(): Promise<void> {
+    const db = await this.database.abrir();
+    const q = await db.query(
+      `SELECT guid, detalle FROM sync_audit
+        WHERE evento IN ('DESCARTE_PENDIENTE', 'DESCARTE_RECHAZADO') AND guid IS NOT NULL;`,
+    );
+    const filas = (q.values ?? []) as Record<string, unknown>[];
+    for (const f of filas) {
+      const guid = String(f['guid']);
+      // Si el guid volvio a la cola (no deberia: los UUID no se reutilizan) no se toca.
+      const sigue = await db.query(`SELECT 1 FROM sync_queue WHERE guid = ? LIMIT 1;`, [guid]);
+      if ((sigue.values ?? []).length > 0) {
+        continue;
+      }
+      const detalle = String(f['detalle'] ?? '');
+      const tipo = /^tipo=(\S+)/.exec(detalle)?.[1] ?? '';
+      // "tipo=X payload={...}" o "tipo=X motivo=... payload={...}": el motivo
+      // es texto libre, asi que se prueba cada " payload=" hasta que parsee.
+      let payload = '{}';
+      let desde = 0;
+      for (;;) {
+        const i = detalle.indexOf(' payload=', desde);
+        if (i < 0) {
+          break;
+        }
+        const candidato = detalle.slice(i + ' payload='.length);
+        try {
+          JSON.parse(candidato);
+          payload = candidato;
+          break;
+        } catch {
+          desde = i + 1;
+        }
+      }
+      await this.olvidarEspejo(tipo, guid, payload);
+    }
+    if (filas.length > 0) {
+      await this.database.persistir();
+    }
   }
 
   /**

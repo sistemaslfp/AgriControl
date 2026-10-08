@@ -35,7 +35,11 @@ import {
 } from 'ionicons/icons';
 
 import { ApiService } from '../../core/api/api.service';
-import { AsignacionAmLocal, AsignacionesService } from '../../core/captura/asignaciones.service';
+import {
+  AsignacionAmLocal,
+  AsignacionesService,
+  opcionesDePersonas,
+} from '../../core/captura/asignaciones.service';
 import { AppConfigService } from '../../core/config/app-config.service';
 import { BootstrapService } from '../../core/bootstrap/bootstrap.service';
 import {
@@ -176,6 +180,8 @@ export class CosechaPage implements OnInit {
 
   // --- Asignaciones ---
   readonly disponibles = signal<AsignacionAmLocal[]>([]);
+  /** Las filas tal como se ofrecieron en la ventana de personas abierta. */
+  private personasAbiertas: AsignacionAmLocal[] = [];
   readonly elegidas = signal<CierreCosecha[]>([]);
 
   /**
@@ -470,7 +476,7 @@ export class CosechaPage implements OnInit {
     // El espejo local cubre los AM de este equipo que todavia no llegaron al
     // servidor; hay que filtrarlo aca porque no pasa por /v4/am_abiertos.
     const sePesan = await this.catalogo.subtareasQueSePesan();
-    const locales = (await this.asignaciones.abiertasLocales(fecha)).filter((a) =>
+    let locales = (await this.asignaciones.abiertasLocales(fecha)).filter((a) =>
       sePesan.has(a.subtareaId),
     );
     let delServidor: AsignacionAmLocal[] = [];
@@ -500,6 +506,7 @@ export class CosechaPage implements OnInit {
           origen: 'servidor' as const,
         }));
         this.listaDesdeServidor.set(true);
+        locales = this.asignaciones.soloSinConfirmar(locales);
       } catch {
         this.listaDesdeServidor.set(false);
         this.errorLista.set(
@@ -585,14 +592,13 @@ export class CosechaPage implements OnInit {
     this.grupoActivo.set(g.clave);
     this.selectorTitulo.set(g.subtarea);
     this.selectorMultiple.set(true);
-    this.selectorOpciones.set(
-      g.asignaciones.map((a) => ({
-        id: a.personalId,
-        nombre: a.trabajador,
-        detalle: a.origen === 'local' ? 'Cargada en este equipo, sin enviar' : undefined,
-      })),
+    this.selectorOpciones.set(opcionesDePersonas(g.asignaciones));
+    // Seleccion por POSICION, no por persona: ver opcionesDePersonas().
+    this.personasAbiertas = [...g.asignaciones];
+    const elegidas = new Set(this.elegidasDe(g).map((a) => this.clave(a)));
+    this.selectorSeleccion.set(
+      g.asignaciones.flatMap((a, i) => (elegidas.has(this.clave(a)) ? [i] : [])),
     );
-    this.selectorSeleccion.set(this.elegidasDe(g).map((a) => a.personalId));
     this.selectorVacio.set('Esta tarea no tiene personas por cerrar.');
     this.selectorBuscador.set(null);
     this.selectorAbierto.set(true);
@@ -600,19 +606,25 @@ export class CosechaPage implements OnInit {
 
   /** Lo ya elegido CONSERVA sus sacos: reconstruirlo borraria lo pesado. */
   private aplicarPersonas(g: GrupoTareaCosecha, ids: number[]): void {
-    const quedan = new Set(ids);
+    // `ids` son posiciones en la lista con la que se abrio la ventana.
+    const quedan = new Set(
+      ids
+        .map((i) => this.personasAbiertas[i])
+        .filter((a): a is AsignacionAmLocal => a !== undefined)
+        .map((a) => this.clave(a)),
+    );
     const delGrupo = new Set(g.asignaciones.map((a) => this.clave(a)));
     const previas = new Map(
       this.elegidas()
         .filter((c) => delGrupo.has(this.clave(c.asignacion)))
-        .map((c) => [c.asignacion.personalId, c] as const),
+        .map((c) => [this.clave(c.asignacion), c] as const),
     );
     const otras = this.elegidas().filter((c) => !delGrupo.has(this.clave(c.asignacion)));
     const nuevas = g.asignaciones
-      .filter((a) => quedan.has(a.personalId))
+      .filter((a) => quedan.has(this.clave(a)))
       .map(
         (a) =>
-          previas.get(a.personalId) ?? {
+          previas.get(this.clave(a)) ?? {
             asignacion: a,
             modulos: this.modulosIniciales(a, []),
             sacos: [{ numero: 1, libras: null, moduloId: null }],
