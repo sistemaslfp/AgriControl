@@ -60,7 +60,7 @@ controllers/V1|V2|V3.php             → API legacy congelada (escribe z_*)
 config/v4.php                        → ventanas, retroactividad, ruteo de cosecha
 helpers/acceso_helper.php            → roles, hacienda, filtros forzados
 helpers/alertas_helper.php           → errores visibles en Grocery CRUD
-docs/db/migrations/01..06            → esquema V4, en orden
+docs/db/migrations/01..08            → esquema V4, en orden
 MOBIL/                               → app móvil V4 y su documentación
 ```
 
@@ -87,7 +87,7 @@ docker compose logs -f web       # errores de PHP
 docker compose down -v           # reset total, reimporta docs/db/init/*.sql
 docker compose exec web php -l ruta/al/archivo.php   # lint antes de dar por buena una edición
 ```
-Después de un reset hay que correr `docs/db/migrations/01..06` a mano
+Después de un reset hay que correr `docs/db/migrations/01..08` a mano
 (el init solo carga el dump v3). Detalle: `docs/context/07-entorno.md`.
 **No hay build en la web. Es PHP plano; editar = recargar el navegador.**
 La app móvil (`MOBIL/app-v4`) sí se compila; tiene su propia documentación.
@@ -98,9 +98,12 @@ La app móvil (`MOBIL/app-v4`) sí se compila; tiene su propia documentación.
   **Una vista con JOIN es de solo lectura**: una pantalla que edita debe apuntar
   a la tabla `lfp_*`/`pc_*`, no a la `vw_lfp_*`.
 - Permisos y hacienda: grupos 1 Admin global, 2 Supervisor, 3 Operador
-  (lectura), 4 Admin hacienda; `users.finca_id` NULL = todas. En un CRUD nuevo
-  usar `acceso_exigir()` y `acceso_crud()`/`acceso_crud_finca()`;
-  **ocultar el selector no filtra nada**.
+  (lectura), 4 Admin hacienda. Haciendas por usuario en `users_finca` (1..n);
+  sin filas y `users.finca_id` NULL = todas. Con varias se elige en la barra
+  (`Hacienda/elegir`). En un CRUD nuevo usar `acceso_exigir()` y
+  `acceso_crud()`/`acceso_crud_finca()`; para saber si se filtra usar
+  **`acceso_fincas()`** (array o NULL), no `acceso_finca()` (solo vale con una).
+  **Ocultar el selector no filtra nada**.
 - Un `callback_before_*` que devuelve `false` muestra un error genérico: usa
   `alerta_validar()` / `alerta_crud_error()` para que el usuario vea el motivo.
 - `$autoload['libraries']` está vacío: un controlador que usa `$this->db` debe

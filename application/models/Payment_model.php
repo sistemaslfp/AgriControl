@@ -102,8 +102,8 @@ class Payment_model extends CI_Model
         $this->db->select('id, nombre as farm');
         $this->db->from('z_finca');
         $this->load->helper('acceso');
-        if (acceso_finca() !== null) {
-            $this->db->where('id', acceso_finca());
+        if (acceso_fincas() !== null) {
+            $this->db->where_in('id', acceso_fincas());
         }
         $query = $this->db->get();
         return $query->result();
@@ -448,8 +448,8 @@ class Payment_model extends CI_Model
         $this->db->select('farm_name, pm_year, pm_week, SUM(bonus_discount) as total_bonus_discount, AVG(deduction) as average_deduction');
         $this->db->group_by(['farm_name', 'pm_year', 'pm_week']);
         $this->load->helper('acceso');
-        if (acceso_finca() !== null) {
-            $this->db->where('farm_id', acceso_finca());
+        if (acceso_fincas() !== null) {
+            $this->db->where_in('farm_id', acceso_fincas());
         }
         // $this->db->having('SUM(bonus_discount) > 0 OR AVG(deduction) > 0');
         $query = $this->db->get('vw_lfp_ajuste_pago');

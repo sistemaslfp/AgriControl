@@ -68,9 +68,15 @@ class Modulo extends Public_controller {
 
 			acceso_exigir('maestras');
 
-			if (acceso_finca() !== null) {
+			if (acceso_fincas() !== null) {
 				acceso_crud($crud, 'z_modulo', '{t}.lote_id IN (SELECT id FROM z_lote WHERE finca_id = {f})');
-				$crud->set_relation('lote_id', 'z_lote', 'lote', array('finca_id' => acceso_finca()));
+				if (acceso_finca() !== null) {
+					$crud->set_relation('lote_id', 'z_lote', 'lote', array('finca_id' => acceso_finca()));
+				} else {
+					// Varias haciendas: "Lote 5" existe en las dos, se muestra con la finca.
+					$crud->set_primary_key('id', 'vw_util_finca_lotes'); // vista: GC no ve la PK sola
+					$crud->set_relation('lote_id', 'vw_util_finca_lotes', '{nombre_finca} - Lote {lote}', 'id IN (' . acceso_lotes_sql() . ')');
+				}
 				acceso_validar_lote($crud, 'lote_id');
 			}
 

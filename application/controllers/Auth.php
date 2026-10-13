@@ -81,7 +81,7 @@ class Auth extends CI_Controller
 			foreach ($this->data['users'] as $k => $user)
 			{
 				$this->data['users'][$k]->groups = $this->ion_auth->get_users_groups($user->id)->result();
-				$this->data['users'][$k]->hacienda = (isset($user->finca_id) && isset($fincas[$user->finca_id])) ? $fincas[$user->finca_id] : $fincas[''];
+				$this->data['users'][$k]->hacienda = $this->_etiquetaFincas($this->_fincasDeUsuario($user), $fincas);
 			}
 
 			$this->_render_page('auth' . DIRECTORY_SEPARATOR . 'index', $this->data);
@@ -513,7 +513,6 @@ class Auth extends CI_Controller
 
 		// validate form input
 		$this->form_validation->set_rules('grupo', 'Rol', 'required|integer');
-		$this->form_validation->set_rules('finca_id', 'Hacienda', 'trim');
 		if ($identity_column !== 'email')
 		{
 			$this->form_validation->set_rules('identity', $this->lang->line('create_user_validation_identity_label'), 'trim|required|is_unique[' . $tables['users'] . '.' . $identity_column . ']');
@@ -535,21 +534,22 @@ class Auth extends CI_Controller
 			$identity = ($identity_column === 'email') ? $email : $this->input->post('identity');
 			$password = $this->input->post('password');
 
-			$rol = $this->_rolYFinca($this->input->post('grupo'), $this->input->post('finca_id'));
+			$rol = $this->_rolYFinca($this->input->post('grupo'), $this->input->post('fincas'));
 
 			if (is_array($rol))
 			{
-				$fincas = $this->_opcionesFinca();
 				$additional_data = [
 					'first_name' => $identity,
-					'last_name' => $fincas[(string) $rol['finca_id']],
+					'last_name' => $rol['etiqueta'],
 					'phone' => $this->input->post('phone'),
 					'finca_id' => $rol['finca_id'],
 				];
 			}
 		}
-		if (is_array($rol) && $this->ion_auth->register($identity, $password, $email, $additional_data, [$rol['grupo']]))
+		$nuevoId = is_array($rol) ? $this->ion_auth->register($identity, $password, $email, $additional_data, [$rol['grupo']]) : FALSE;
+		if ($nuevoId)
 		{
+			$this->_guardarFincas($nuevoId, $rol['fincas']);
 			// check to see if we are creating the user
 			// redirect them back to the admin page
 			$this->session->set_flashdata('message', $this->ion_auth->messages());
@@ -564,7 +564,7 @@ class Auth extends CI_Controller
 			$this->data['grupos'] = $this->_opcionesGrupo();
 			$this->data['grupo_actual'] = $this->form_validation->set_value('grupo');
 			$this->data['fincas'] = $this->_opcionesFinca();
-			$this->data['finca_actual'] = $this->form_validation->set_value('finca_id');
+			$this->data['fincas_actuales'] = $this->_fincasDelPost(array());
 			$this->data['identity'] = [
 				'name' => 'identity',
 				'id' => 'identity',
@@ -642,7 +642,6 @@ class Auth extends CI_Controller
 		if ($this->ion_auth->is_admin())
 		{
 			$this->form_validation->set_rules('grupo', 'Rol', 'required|integer');
-			$this->form_validation->set_rules('finca_id', 'Hacienda', 'trim');
 		}
 		$errorRol = NULL;
 
@@ -664,7 +663,7 @@ class Auth extends CI_Controller
 			$rol = NULL;
 			if ($this->form_validation->run() === TRUE && $this->ion_auth->is_admin())
 			{
-				$rol = $this->_rolYFinca($this->input->post('grupo'), $this->input->post('finca_id'));
+				$rol = $this->_rolYFinca($this->input->post('grupo'), $this->input->post('fincas'));
 				if (is_string($rol))
 				{
 					$errorRol = $rol;
@@ -680,9 +679,9 @@ class Auth extends CI_Controller
 				// Solo el admin cambia rol y hacienda; un usuario editando su propia ficha no.
 				if (is_array($rol))
 				{
-					$fincas = $this->_opcionesFinca();
 					$data['finca_id'] = $rol['finca_id'];
-					$data['last_name'] = $fincas[(string) $rol['finca_id']];
+					$data['last_name'] = $rol['etiqueta'];
+					$this->_guardarFincas($user->id, $rol['fincas']);
 				}
 
 				// update the password if it was posted
@@ -729,7 +728,8 @@ class Auth extends CI_Controller
 		$this->data['grupos'] = $this->_opcionesGrupo();
 		$this->data['grupo_actual'] = $this->form_validation->set_value('grupo', $currentGroups ? $currentGroups[0]['id'] : '');
 		$this->data['fincas'] = $this->_opcionesFinca();
-		$this->data['finca_actual'] = $this->form_validation->set_value('finca_id', isset($user->finca_id) ? $user->finca_id : '');
+		$asignadas = $this->_fincasDeUsuario($user);
+		$this->data['fincas_actuales'] = $this->_fincasDelPost($asignadas === NULL ? array('') : $asignadas);
 		$this->data['phone'] = [
 			'name'  => 'phone',
 			'id'    => 'phone',
@@ -879,7 +879,7 @@ class Auth extends CI_Controller
 	// '' = todas las haciendas (usuario global).
 	private function _opcionesFinca()
 	{
-		$fincas = ['' => 'Todas (global)'];
+		$fincas = ['' => 'Todas las haciendas'];
 		foreach ($this->db->order_by('id')->get('z_finca')->result() as $finca)
 		{
 			$fincas[$finca->id] = $finca->nombre;
@@ -897,31 +897,96 @@ class Auth extends CI_Controller
 		return $grupos;
 	}
 
-	// Devuelve ['grupo' => id, 'finca_id' => id|NULL] o el texto del error.
-	private function _rolYFinca($grupo, $finca)
+	/*
+	 * Rol y haciendas del formulario de usuario.
+	 * $elegidas: el multiselect 'fincas[]'. Vacio o con '' (Todas) = todas.
+	 * Devuelve ['grupo', 'fincas' => NULL|int[], 'finca_id' => primera|NULL,
+	 * 'etiqueta'] o el texto del error. El admin (grupo 1) es global siempre.
+	 */
+	private function _rolYFinca($grupo, $elegidas)
 	{
 		$grupo = (int) $grupo;
-		$finca = ($finca === NULL || $finca === '') ? NULL : (int) $finca;
-		$fincas = $this->_opcionesFinca();
+		$opciones = $this->_opcionesFinca();
 
 		if (!array_key_exists($grupo, $this->_opcionesGrupo()))
 		{
 			return 'Seleccione un rol valido.';
 		}
-		if ($finca !== NULL && !isset($fincas[$finca]))
-		{
-			return 'Seleccione una hacienda valida.';
-		}
-		if ($grupo == 1)
-		{
-			$finca = NULL;
-		}
-		if ($grupo == 4 && $finca === NULL)
-		{
-			return 'El administrador de hacienda necesita una hacienda asignada.';
-		}
 
-		return ['grupo' => $grupo, 'finca_id' => $finca];
+		$elegidas = is_array($elegidas) ? $elegidas : array();
+		if ($grupo != 1 && count($elegidas) == 0)
+		{
+			// Sin eleccion no se asume "Todas": olvidarse no puede abrir todas las haciendas.
+			return 'Elija una o varias haciendas, o "Todas".';
+		}
+		$fincas = array();
+		$todas = $grupo == 1;
+		foreach ($elegidas as $f)
+		{
+			if ($f === '' || $f === NULL)
+			{
+				$todas = TRUE;
+				continue;
+			}
+			if (!isset($opciones[(int) $f]))
+			{
+				return 'Seleccione una hacienda valida.';
+			}
+			$fincas[] = (int) $f;
+		}
+		$fincas = array_values(array_unique($fincas));
+
+		if ($todas)
+		{
+			return ['grupo' => $grupo, 'fincas' => NULL, 'finca_id' => NULL, 'etiqueta' => $opciones['']];
+		}
+		return [
+			'grupo' => $grupo,
+			'fincas' => $fincas,
+			'finca_id' => $fincas[0],
+			'etiqueta' => $this->_etiquetaFincas($fincas, $opciones),
+		];
+	}
+
+	// Haciendas asignadas: NULL = todas. Misma regla que acceso_fincas_asignadas().
+	private function _fincasDeUsuario($user)
+	{
+		return acceso_fincas_asignadas($user);
+	}
+
+	// Reemplaza las filas de users_finca. NULL (todas) = sin filas.
+	private function _guardarFincas($userId, $fincas)
+	{
+		$this->db->where('user_id', (int) $userId)->delete('users_finca');
+		foreach ((array) $fincas as $f)
+		{
+			$this->db->insert('users_finca', ['user_id' => (int) $userId, 'finca_id' => (int) $f]);
+		}
+	}
+
+	// "Bellita, Pacaritambo" para el listado y para last_name (varchar 50).
+	private function _etiquetaFincas($fincas, $opciones)
+	{
+		if ($fincas === NULL)
+		{
+			return $opciones[''];
+		}
+		$nombres = array();
+		foreach ($fincas as $f)
+		{
+			if (isset($opciones[$f]))
+			{
+				$nombres[] = $opciones[$f];
+			}
+		}
+		return mb_substr(implode(', ', $nombres), 0, 50);
+	}
+
+	// Lo elegido en el POST si el formulario volvio con error; si no, $porDefecto.
+	private function _fincasDelPost($porDefecto)
+	{
+		$post = $this->input->post('fincas');
+		return is_array($post) ? $post : $porDefecto;
 	}
 
 	public function _get_csrf_nonce()

@@ -452,7 +452,7 @@ class PM extends Public_controller
 
     private function _pmRestringirFinca($crud)
     {
-        if (acceso_finca() === null) {
+        if (acceso_fincas() === null) {
             return;
         }
 
@@ -487,9 +487,8 @@ class PM extends Public_controller
         $crud->set_relation('subtarea_id', 'z_subtarea', 'nombre_subtarea');
 
         $this->db->select('id_modulo, modulo, nombre_finca, lote');
-        if (acceso_finca() !== null) {
-            $acceso = acceso_usuario();
-            $this->db->where('nombre_finca', $acceso['finca_nombre']);
+        if (acceso_fincas() !== null) {
+            $this->db->where_in('nombre_finca', acceso_fincas_nombres());
         }
         $results = $this->db->get('vw_util_fincas_lotes_modulos')->result();
         $modulos_multiselect = array();

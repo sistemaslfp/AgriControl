@@ -142,7 +142,7 @@
             <div class="profile_info">
               <span>Bienvenido,</span>
               <h2><?= $data_template['username'] ?></h2>
-              <span><?= $data_template['acceso']['finca_nombre'] !== null ? htmlspecialchars($data_template['acceso']['finca_nombre'], ENT_QUOTES, 'UTF-8') : 'Todas las haciendas' ?></span>
+              <span><?= htmlspecialchars($data_template['acceso']['etiqueta_finca'], ENT_QUOTES, 'UTF-8') ?></span>
             </div>
           </div>
           <!-- /menu profile quick info -->
@@ -270,6 +270,27 @@
                       sesión</a></li>
                 </ul>
               </li>
+              <?php if ($data_template['acceso']['elige_finca']) { $acc = $data_template['acceso']; ?>
+              <!-- Selector de hacienda: solo para quien tiene mas de una (acceso_helper.php). -->
+              <li class="">
+                <a href="javascript:;" class="dropdown-toggle" data-toggle="dropdown" aria-expanded="false"
+                  title="Hacienda que se muestra">
+                  <i class="fa fa-map-marker"></i>
+                  <?= htmlspecialchars($acc['etiqueta_finca'], ENT_QUOTES, 'UTF-8') ?>
+                  <span class=" fa fa-angle-down"></span>
+                </a>
+                <ul class="dropdown-menu dropdown-usermenu pull-right">
+                  <li><a href="<?php echo base_url('Hacienda/elegir/todas'); ?>">
+                    <?php if ($acc['finca_activa'] === null) { ?><i class="fa fa-check pull-right"></i><?php } ?>
+                    <?= $acc['permitidas'] === null ? 'Todas las haciendas' : 'Todas mis haciendas' ?></a></li>
+                  <?php foreach ($acc['opciones_finca'] as $idFinca => $nombreFinca) { ?>
+                  <li><a href="<?php echo base_url('Hacienda/elegir/' . (int) $idFinca); ?>">
+                    <?php if ($acc['finca_activa'] === $idFinca) { ?><i class="fa fa-check pull-right"></i><?php } ?>
+                    <?= htmlspecialchars($nombreFinca, ENT_QUOTES, 'UTF-8') ?></a></li>
+                  <?php } ?>
+                </ul>
+              </li>
+              <?php } ?>
             </ul>
           </nav>
         </div>

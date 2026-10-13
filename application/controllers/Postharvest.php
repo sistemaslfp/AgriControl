@@ -147,8 +147,13 @@ class Postharvest extends Public_controller
             $finca = $this->input->get('id_finca');
         }
 
-        if (acceso_finca() !== null) {
-            $finca = acceso_finca();
+        if (acceso_fincas() !== null) {
+            // Una sola: se fija. Varias: el filtro del reporte vale si es de las suyas.
+            if (acceso_finca() !== null) {
+                $finca = acceso_finca();
+            } elseif (!in_array((int) $finca, acceso_fincas(), true)) {
+                $finca = 0;
+            }
             acceso_crud($crud, 'vw_lfp_postharvest_rpt', 'EXISTS (SELECT 1 FROM pc_proceso_cosecha pcc'
                 . ' JOIN lfp_cosecha c ON c.id = pcc.cosecha_id'
                 . ' JOIN lfp_am a ON a.id = c.lfp_am_id'

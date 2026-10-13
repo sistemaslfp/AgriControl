@@ -20,21 +20,24 @@ class Fincas_model  extends CI_Model  {
         return $fincas;
     }
     
-    // Usuario de una sola hacienda: el combo trae solo esa y las vistas ocultan el selector.
+    // Una sola hacienda: el combo trae solo esa y las vistas ocultan el selector.
     function getFincasCombobox()
     {
         $this->load->helper('acceso');
-        $propia = acceso_finca();
+        $propias = acceso_fincas();
 
-        if ($propia !== null) {
-            $this->db->where('id', $propia);
+        if ($propias !== null) {
+            $this->db->where_in('id', $propias);
         }
 
         $query = $this->db->get('z_finca');
         $result = $query->result();
 
-        $finca_id = $propia !== null ? array() : array('0');
-        $finca_nombre = $propia !== null ? array() : array('-TODAS LAS FINCAS-');
+        // 0 = todas: para el global son todas; con varias haciendas, las suyas
+        // (el CRUD y los modelos ya filtran por acceso_fincas()).
+        $unica = $propias !== null && count($propias) == 1;
+        $finca_id = $unica ? array() : array('0');
+        $finca_nombre = $unica ? array() : array($propias === null ? '-TODAS LAS FINCAS-' : '-TODAS MIS HACIENDAS-');
         
         for ($i = 0; $i < count($result); $i++)
         {

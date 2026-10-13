@@ -35,9 +35,10 @@
       </p>
 
       <p>
-            <label for="finca_id">Hacienda</label> <br />
-            <?php echo form_dropdown('finca_id', $fincas, $finca_actual, 'id="finca_id"');?>
-            <br /><small>El rol admin siempre es global. El admin de hacienda necesita una hacienda.</small>
+            <label for="fincas">Haciendas</label> <br />
+            <?php echo form_multiselect('fincas[]', $fincas, $fincas_actuales, 'id="fincas" size="' . min(count($fincas), 6) . '"');?>
+            <br /><small>Una o varias (Ctrl + clic). "Todas" deja ver todas las haciendas y anula el resto.
+            El rol admin siempre es global. Quien tiene mas de una elige en la barra superior cual mira.</small>
       </p>
 
       <?php endif ?>

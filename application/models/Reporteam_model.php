@@ -16,8 +16,8 @@ class Reporteam_model  extends CI_Model  {
     // La vista solo trae el nombre de la finca en mayusculas, no el id.
     private function _filtrarFinca() {
         $this->load->helper('acceso');
-        if (acceso_finca() !== null) {
-            $this->db->where('finca = (SELECT UCASE(nombre) FROM z_finca WHERE id = ' . (int) acceso_finca() . ')', null, false);
+        if (acceso_fincas() !== null) {
+            $this->db->where('finca IN (SELECT UCASE(nombre) FROM z_finca WHERE id IN (' . acceso_fincas_sql() . '))', null, false);
         }
     }
 

@@ -98,9 +98,14 @@ class Riego extends Public_controller
 			$crud->set_relation('modulo_id', 'z_modulo', 'modulo');
 			$crud->set_relation('lote_id', 'z_lote', 'lote');
 
-			if (acceso_finca() !== null) {
+			if (acceso_fincas() !== null) {
 				acceso_crud_finca($crud, 'lfp_riego', 'finca_id');
-				$crud->set_relation('lote_id', 'z_lote', 'lote', array('finca_id' => acceso_finca()));
+				if (acceso_finca() !== null) {
+					$crud->set_relation('lote_id', 'z_lote', 'lote', array('finca_id' => acceso_finca()));
+				} else {
+					$crud->set_primary_key('id', 'vw_util_finca_lotes'); // vista: GC no ve la PK sola
+					$crud->set_relation('lote_id', 'vw_util_finca_lotes', '{nombre_finca} - Lote {lote}', 'id IN (' . acceso_lotes_sql() . ')');
+				}
 				$crud->set_relation('modulo_id', 'z_modulo', 'modulo', 'lote_id IN (' . acceso_lotes_sql() . ')');
 			}
 

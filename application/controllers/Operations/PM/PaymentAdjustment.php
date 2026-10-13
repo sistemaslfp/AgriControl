@@ -103,6 +103,9 @@ class PaymentAdjustment extends Public_Controller
 
                 if (acceso_finca() !== null) {
                     $payment['farm_id'] = acceso_finca();
+                } elseif (acceso_fincas() !== null
+                    && !in_array((int) ($payment['farm_id'] ?? 0), acceso_fincas(), true)) {
+                    throw new Exception('Ese pago es de una hacienda que no tiene asignada.');
                 }
 
                 // Asignar farmId y selectedWeek solo una vez, ya que se asume que son iguales para todos los registros
@@ -211,6 +214,13 @@ class PaymentAdjustment extends Public_Controller
         $selectedYear = $this->input->post('selected_year', TRUE);
         $farmId = $this->input->post('farm_id', TRUE);
         $statusId = $this->input->post('status_id', TRUE);
+
+        // Con varias haciendas, acceso_forzar_parametros deja en 0 una ajena.
+        if (acceso_fincas() !== null && !in_array((int) $farmId, acceso_fincas(), true)) {
+            alerta_flash('error', 'Esa hacienda no la tiene asignada.');
+            redirect('Operations/PM/PaymentAdjustment/listAdjustments');
+            return;
+        }
 
         $data = [];
 
