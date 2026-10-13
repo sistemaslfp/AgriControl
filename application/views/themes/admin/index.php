@@ -158,9 +158,9 @@
                   <ul class="nav child_menu">
                     <li><a href="<?php echo site_url('PM/reportePagos') ?>">Reporte de pago</a></li>
                     <?php if ($data_template['acceso']['edita']) { ?>
-                      <li><a href="<?php echo site_url('PM/editarPM') ?>">-- 📝 Editar reportes de pago</a></li>
-                      <li><a href="<?php echo site_url('Operations/PM/PaymentAdjustment') ?>">-- 💲 Registrar Ajustes de pago</a></li>
-                      <li><a href="<?php echo site_url('Operations/PM/PaymentAdjustment/listAdjustments') ?>">-- 📄 Ver Ajustes de pago</a></li>
+                      <li><a href="<?php echo site_url('PM/editarPM') ?>">📝 Editar reportes de pago</a></li>
+                      <li><a href="<?php echo site_url('Operations/PM/PaymentAdjustment') ?>">💲 Registrar Ajustes de pago</a></li>
+                      <li><a href="<?php echo site_url('Operations/PM/PaymentAdjustment/listAdjustments') ?>">📄 Ver Ajustes de pago</a></li>
                     <?php } ?>
                     <li><a href="<?php echo site_url('AM') ?>">Reporte de labores </a></li>
                     <li><a href="<?php echo base_url('AM/pivotlabores'); ?>">-- Pivot labores </a></li>
@@ -181,24 +181,26 @@
                   <li><a><i class="fa fa-table"></i> Tablas maestras <span class="fa fa-chevron-down"></span></a>
                     <ul class="nav child_menu">
                       <li><a href="<?php echo site_url('Personal') ?>">Personal </a></li>
+                      <li><a href="<?php echo site_url('Personal/roles') ?>">Roles </a></li>
+                      <li><a href="<?php echo site_url('Personal/estado') ?>">Estado </a></li>
                       <?php if ($global) { ?>
-                      <li><a href="<?php echo site_url('Personal/roles') ?>">---Roles </a></li>
-                      <li><a href="<?php echo site_url('Personal/estado') ?>">---Estado </a></li>
                       <li><a href="<?php echo site_url('Tarea') ?>">Tareas </a></li>
                       <?php } ?>
                       <li><a href="<?php echo site_url('Subtarea') ?>">Subtareas </a></li>
                       <?php if ($global) { ?>
-                      <li><a href="<?php echo site_url('PmCostGroup') ?>">---Grupos de costo</a></li>
-                      <li><a href="<?php echo site_url('Subtarea/tipoPago') ?>">---Tipo de Pago</a></li>
-                      <li><a href="<?php echo site_url('Subtarea/unidadlabor') ?>">---Unidades de labor</a></li>
+                      <li><a href="<?php echo site_url('PmCostGroup') ?>">Grupos de costo</a></li>
+                      <?php } ?>
+                      <li><a href="<?php echo site_url('Subtarea/tipoPago') ?>">Tipo de Pago</a></li>
+                      <li><a href="<?php echo site_url('Subtarea/unidadlabor') ?>">Unidades de labor</a></li>
+                      <?php if ($global) { ?>
                       <li><a href="<?php echo site_url('Finca') ?>">Fincas</a></li>
                       <?php } ?>
                       <li><a href="<?php echo site_url('Lote') ?>">Lotes</a></li>
                       <li><a href="<?php echo site_url('Modulo') ?>">M&oacute;dulos</a></li>
                       <?php if ($global) { ?>
                       <li><a href="<?php echo site_url('Cultivos') ?>">Cultivos</a></li>
-                      <li><a href="<?php echo site_url('Operations/PM/PaymentAdjustment/rateConversion') ?>">Factor Conversión Pagos</a></li>
                       <?php } ?>
+                      <li><a href="<?php echo site_url('Operations/PM/PaymentAdjustment/rateConversion') ?>">Factor Conversión Pagos</a></li>
                     </ul>
                   </li>
                 </ul>

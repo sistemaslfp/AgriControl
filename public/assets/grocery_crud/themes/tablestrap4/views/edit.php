@@ -23,8 +23,13 @@ $this->set_js($this->default_theme_path . '/tablestrap4/js/pnotify.custom.min.js
 <script type="text/javascript">
 
 	$(document).ready(function () {
+		// Solo el PM tiene hora_cierre: en cualquier otro formulario el campo no
+		// existe, y sin este if el error cortaba el resto de la inicializacion
+		// de la pagina (combos, guardado).
 		var a = document.getElementById("field-hora_cierre");
-		a.type = "time";
+		if (a && a.tagName === "INPUT" && a.type === "text") {
+			a.type = "time";
+		}
 	});
 </script>
 

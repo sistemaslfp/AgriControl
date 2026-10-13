@@ -109,7 +109,8 @@ class Personal extends Public_controller {
 				$crud->unset_delete();
 			}
 
-			acceso_exigir('admin_global');
+			// Catalogo compartido: lo configura tambien el admin de hacienda (Kevin, 2026-10-13).
+			acceso_exigir('maestras');
 
 			$crud->set_theme('tablestrap4');
 			$crud->set_table('z_personal_roles');
@@ -140,7 +141,8 @@ class Personal extends Public_controller {
 				$crud->unset_delete();
 			}
 
-			acceso_exigir('admin_global');
+			// Catalogo compartido: lo configura tambien el admin de hacienda (Kevin, 2026-10-13).
+			acceso_exigir('maestras');
 
 			$crud->set_theme('tablestrap4');
 			$crud->set_table('z_personal_estado');

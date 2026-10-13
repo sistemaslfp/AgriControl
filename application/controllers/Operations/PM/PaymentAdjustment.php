@@ -551,14 +551,19 @@ class PaymentAdjustment extends Public_Controller
     {
         $crud = new grocery_CRUD();
 
-        acceso_exigir('admin_global');
+        // Tambien el admin de hacienda (Kevin, 2026-10-13). Es UN factor para
+        // todas las haciendas: no tiene columna de finca.
+        acceso_exigir('maestras');
         $crud->set_table('tbl_pm_payment_conversionrate');
         $crud->set_subject('Conversion Rate');
         $crud->set_theme('tablestrap4');
 
         // Mostrar solo las columnas conversion_name y conversion_rate
         $crud->columns('conversion_name', 'conversion_rate');
-        $crud->fields('conversion_name', 'conversion_rate');
+        // updated_at va como campo invisible: Grocery CRUD solo guarda los campos
+        // declarados, y sin esto el callback de abajo nunca llegaba a la base.
+        $crud->fields('conversion_name', 'conversion_rate', 'updated_at');
+        $crud->field_type('updated_at', 'invisible');
 
         // Hacer que las columnas sean obligatorias
         $crud->required_fields('conversion_name', 'conversion_rate');
@@ -568,7 +573,7 @@ class PaymentAdjustment extends Public_Controller
         $crud->unset_delete();
 
         // Actualizar la columna updated_at cada vez que se guarde un cambio
-        $crud->callback_before_update(array($this, 'update_timestamp'));
+        $crud->callback_before_update(array($this, '_update_timestamp'));
 
         $output = $crud->render();
 
@@ -587,7 +592,9 @@ class PaymentAdjustment extends Public_Controller
         return site_url('Operations/PM/PaymentAdjustment/editBonusDiscount?farmId=' .  $row->farm_id . '&selectedWeek=' . $row->pm_week . '&selectedYear=' . $row->pm_year . '&statusId=' . $row->status_id);
     }
 
-    private function update_timestamp($post_array, $primary_key)
+    // Publica porque la llama Grocery CRUD (privada fallaba al guardar, aun para el
+    // admin global). El '_' evita que CodeIgniter la exponga como URL.
+    public function _update_timestamp($post_array, $primary_key)
     {
         $post_array['updated_at'] = date('Y-m-d');
         return $post_array;
