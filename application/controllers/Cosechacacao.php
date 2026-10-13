@@ -38,8 +38,10 @@ class Cosechacacao extends Public_controller
 
 			// Cosecha en V4 es el cierre de una tarea AM con sus sacos en una tabla hija:
 			// la pantalla es de solo lectura y el detalle de sacos va en su propia vista.
+			// Una fila por persona y MODULO DE SACO (migracion 08): la lista "1,2" de la
+			// tarea AM no se muestra fuera del AM.
 			$crud->set_theme('tablestrap4_datefilter');
-			$crud->set_table('vw_lfp_cosecha');
+			$crud->set_table('vw_lfp_cosecha_modulo');
 			$crud->set_primary_key('id');
 			$crud->set_subject('Cosecha de Cacao');
 			$crud->unset_jquery();
@@ -111,7 +113,7 @@ class Cosechacacao extends Public_controller
 				}
 			}
 
-			acceso_crud($crud, 'vw_lfp_cosecha', '{t}.finca_id = {f}');
+			acceso_crud($crud, 'vw_lfp_cosecha_modulo', '{t}.finca_id = {f}');
 
 			$output = $crud->render();
 
@@ -153,6 +155,12 @@ class Cosechacacao extends Public_controller
 
 			$crud->callback_column('fecha', array($this, '_soloFecha'));
 			$crud->where('cosecha_id', (int) $this->input->get('cosecha_id'));
+			$modulo = $this->input->get('modulo_id');
+			if ($modulo !== null && $modulo !== '') {
+				(int) $modulo > 0
+					? $crud->where('modulo_id', (int) $modulo)
+					: $crud->where('modulo_id IS NULL', null, false);
+			}
 			acceso_crud($crud, 'vw_lfp_cosecha_saco', '{t}.lfp_am_id IN (SELECT id FROM lfp_am WHERE finca_id = {f})');
 			$crud->order_by('numero', 'asc');
 
@@ -167,7 +175,9 @@ class Cosechacacao extends Public_controller
 
 	public function _sacosButton($primary_key, $row)
 	{
-		return site_url('Cosechacacao/sacos') . '?cosecha_id=' . $row->id;
+		// Los sacos de ESE modulo; 0 = sacos sin modulo.
+		return site_url('Cosechacacao/sacos') . '?cosecha_id=' . (int) $row->cosecha_id
+			. '&modulo_id=' . (int) $row->modulo_id;
 	}
 
 	public function resumen()
@@ -203,9 +213,19 @@ class Cosechacacao extends Public_controller
 				'total_sacos'
 			);
 
-			$crud->set_relation('supervisor', 'z_personal', 'nombre');
-			$crud->set_relation('tarea', 'z_tarea', 'nombre');
-			$crud->set_relation('subtarea', 'z_subtarea', 'nombre_subtarea');
+			$crud->display_as('fecha', 'Fecha')
+				->display_as('supervisor', 'Supervisor')
+				->display_as('finca', 'Finca')
+				->display_as('lote', 'Lote')
+				->display_as('modulos', 'Módulo')
+				->display_as('tarea', 'Tarea')
+				->display_as('subtarea', 'Subtarea')
+				->display_as('jornales', 'Jornales (personas)')
+				->display_as('total_peso', 'Peso total')
+				->display_as('total_sacos', 'Sacos');
+
+			// Grano Fecha-Lote-Modulo (migracion 08): supervisor, tarea y subtarea ya
+			// vienen como texto con todos los que aparecen en la linea.
 			$crud->set_relation('finca', 'z_finca', 'nombre');
 			// // $crud->set_relation('trabajador', 'z_personal', 'nombre');
 
