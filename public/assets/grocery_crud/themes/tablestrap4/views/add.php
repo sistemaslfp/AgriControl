@@ -55,7 +55,8 @@
 		<div class="panel-footer">
 			<input id="form-button-save" type='submit' value='<?php echo $this->l('form_save'); ?>' class='btn btn-success'/>
 			<?php if(!$this->unset_back_to_list) { ?>
-				<input type='button' value='<?php echo $this->l('form_save_and_go_back'); ?>' class='btn btn-success' id="save-and-go-back-button"/>
+				<?php /* Sin "Guardar y volver a la lista": la traduccion lo dejaba tambien
+				         como "Guardar" y se veian dos botones iguales (Kevin, 2026-10-14). */ ?>
 				<input type='button' value='<?php echo $this->l('form_cancel'); ?>' class='btn btn-warning' id="cancel-button" />
 			<?php }?>
 		</div>

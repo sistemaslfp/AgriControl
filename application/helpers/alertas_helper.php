@@ -10,10 +10,12 @@
  */
 
 if (!function_exists('alerta_crud_error')) {
-	function alerta_crud_error($crud, $mensaje, $codigo = 403)
+	// $es_html = true solo con HTML armado por el propio codigo, con los datos
+	// variables ya escapados (htmlspecialchars). Nunca con texto del usuario crudo.
+	function alerta_crud_error($crud, $mensaje, $codigo = 403, $es_html = false)
 	{
 		$state = $crud->getState();
-		$html = '<p>' . htmlspecialchars($mensaje, ENT_QUOTES, 'UTF-8') . '</p>';
+		$html = '<p>' . ($es_html ? $mensaje : htmlspecialchars($mensaje, ENT_QUOTES, 'UTF-8')) . '</p>';
 
 		if (in_array($state, array('insert_validation', 'update_validation', 'insert', 'update', 'delete', 'delete_multiple'))) {
 			@ob_end_clean();
@@ -33,19 +35,25 @@ if (!function_exists('alerta_validar')) {
 	{
 		$state = $crud->getState();
 
-		if (!in_array($state, array('insert_validation', 'update_validation'))) {
+		// Tambien en insert/update: si el JS de la pagina no corre (o alguien postea
+		// directo), Grocery CRUD guarda sin pasar por *_validation y la regla se
+		// saltaba. Personal no tenia otro freno y entraban cedulas duplicadas.
+		if (!in_array($state, array('insert_validation', 'update_validation', 'insert', 'update'))) {
 			return;
 		}
 
 		$pk = null;
-		if ($state == 'update_validation') {
+		if ($state == 'update_validation' || $state == 'update') {
 			$info = $crud->getStateInfo();
 			$pk = isset($info->primary_key) ? $info->primary_key : null;
 		}
 
 		$problema = call_user_func($motivo, $_POST, $pk);
 
-		if ($problema) {
+		// El motivo puede venir como array('html' => ...) cuando necesita formato.
+		if (is_array($problema) && isset($problema['html'])) {
+			alerta_crud_error($crud, $problema['html'], 400, true);
+		} elseif ($problema) {
 			alerta_crud_error($crud, $problema, 400);
 		}
 	}

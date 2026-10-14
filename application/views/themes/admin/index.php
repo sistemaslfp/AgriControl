@@ -163,13 +163,13 @@
                       <li><a href="<?php echo site_url('Operations/PM/PaymentAdjustment/listAdjustments') ?>">📄 Ver Ajustes de pago</a></li>
                     <?php } ?>
                     <li><a href="<?php echo site_url('AM') ?>">Reporte de labores </a></li>
-                    <li><a href="<?php echo base_url('AM/pivotlabores'); ?>">-- Pivot labores </a></li>
+                    <li><a href="<?php echo base_url('AM/pivotlabores'); ?>">Pivot labores </a></li>
                     <li><a href="<?php echo site_url('Historiatarifas') ?>">Historial de Tarifas</a></li>
                     <li><a href="<?php echo site_url('Cosechacacao') ?>">Reporte de Cosecha</a></li>
-                    <li><a href="<?php echo base_url('Cosechacacao/Resumen'); ?>">-- Resumen Jornales</a></li>
+                    <li><a href="<?php echo base_url('Cosechacacao/Resumen'); ?>">Resumen Jornales</a></li>
                     <li><a href="<?php echo site_url('Riego') ?>">Reporte de Riego</a></li>
                     <li><a href="<?php echo site_url('Postharvest') ?>">Datos Poscosecha</a></li>
-                    <li><a href="<?php echo site_url('Postharvest/Master') ?>">-- Reporte Maestro</a></li>
+                    <li><a href="<?php echo site_url('Postharvest/Master') ?>">Reporte Maestro</a></li>
                   </ul>
                 </li>
               </ul>
