@@ -9,6 +9,7 @@ export type EstadoRegistro = 'PENDIENTE' | 'ENVIANDO' | 'ENVIADO' | 'RECHAZADO';
 /** Tipos de registro que acepta POST /v4/sync. */
 export type TipoRegistro =
   | 'am'
+  | 'am_edicion'
   | 'pm'
   | 'cosecha'
   | 'riego'
@@ -53,6 +54,31 @@ export interface RegistroMeta {
   lotCode?: string | null;
   /** Etapa de postcosecha (pc_etapa / pc_calidad_sec). */
   etapa?: string;
+  /** AM editado: estado vigente que la tarjeta y la lista de abiertas muestran. */
+  cultivoId?: number;
+  moduloIds?: number[];
+  comentario?: string;
+  /** am_edicion: que se hizo y a que guardado pertenece (agrupa la tarjeta). */
+  accion?: 'modificar' | 'anular';
+  edicion?: string;
+  /**
+   * am_edicion: como estaba el espejo local antes de aplicarla. Si el servidor
+   * la rechaza o se descarta, el espejo vuelve a esto.
+   */
+  respaldo?: RespaldoEdicion;
+}
+
+export interface RespaldoEdicion {
+  amGuid: string;
+  personalId: number;
+  fecha: string;
+  loteId: number;
+  subtareaId: number;
+  modulos: string;
+  capturaGuid: string | null;
+  createdAt: string;
+  /** meta del AM en la cola antes de la edicion (null si no tenia). */
+  metaAm: string | null;
 }
 
 /** Fila de la tabla local sync_queue. */

@@ -3,13 +3,31 @@
     <ion-buttons slot="start">
       <ion-back-button defaultHref="/menu" text=""></ion-back-button>
     </ion-buttons>
-    <ion-title>Reporte AM</ion-title>
+    <ion-title>{{ editando() ? 'Editar tarea AM' : 'Reporte AM' }}</ion-title>
     <ion-buttons slot="end">
-      <ion-button (click)="agregarTarea()" aria-label="Agregar tarea">
-        <ion-icon slot="icon-only" name="add-outline"></ion-icon>
-      </ion-button>
+      @if (editando()) {
+        <ion-button class="cancelar-edicion" (click)="cancelarEdicion()" aria-label="Cancelar edición">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      } @else if (vista() === 'nueva') {
+        <ion-button (click)="agregarTarea()" aria-label="Agregar tarea">
+          <ion-icon slot="icon-only" name="add-outline"></ion-icon>
+        </ion-button>
+      }
     </ion-buttons>
   </ion-toolbar>
+  @if (!editando()) {
+    <ion-toolbar>
+      <ion-segment [value]="vista()" (ionChange)="cambiarVista($any($event.detail.value))">
+        <ion-segment-button value="nueva">
+          <ion-label>Nueva</ion-label>
+        </ion-segment-button>
+        <ion-segment-button value="abiertas">
+          <ion-label>Abiertas</ion-label>
+        </ion-segment-button>
+      </ion-segment>
+    </ion-toolbar>
+  }
 </ion-header>
 
 <ion-content
@@ -18,6 +36,9 @@
   (swipeSiguiente)="siguiente()"
   (swipeAnterior)="anterior()"
 >
+  @if (vista() === 'abiertas' && !editando()) {
+    <app-am-abiertas (editar)="entrarEdicion($event)"></app-am-abiertas>
+  } @else {
   @if (sinHoraVerificada()) {
     <div class="banner aviso">
       Este equipo nunca sincronizó la hora con el servidor. Se puede capturar,
@@ -26,7 +47,26 @@
   }
 
   <!-- ==================== Paso 0: encabezado ==================== -->
-  @if (paso() === 0) {
+  @if (paso() === 0 && editando()) {
+    <h2 class="titulo-seccion">Encabezado</h2>
+    <ion-list inset="true">
+      <ion-item lines="none">
+        <ion-label>
+          <p>Fecha de proceso</p>
+          <strong>{{ fechaLocal().replace('T', ' ').slice(0, 16) }}</strong>
+        </ion-label>
+      </ion-item>
+      <ion-item lines="none">
+        <ion-label>
+          <p>Finca / Responsable</p>
+          <strong>{{ finca()?.nombre ?? '—' }} · {{ responsable()?.nombre ?? '—' }}</strong>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+    <div class="banner info">El encabezado de una tarea ya cargada no se modifica.</div>
+  }
+
+  @if (paso() === 0 && !editando()) {
     <h2 class="titulo-seccion">Encabezado</h2>
 
     <ion-list inset="true">
@@ -105,11 +145,13 @@
     @let t = tareas()[i];
 
     <div class="cabecera-tarea">
-      <h2 class="titulo-seccion">Tarea {{ i + 1 }}</h2>
-      <ion-button fill="clear" color="danger" size="small" (click)="quitarTarea(i)">
-        <ion-icon slot="start" name="trash-outline"></ion-icon>
-        Quitar
-      </ion-button>
+      <h2 class="titulo-seccion">{{ editando() ? 'Tarea' : 'Tarea ' + (i + 1) }}</h2>
+      @if (!editando()) {
+        <ion-button fill="clear" color="danger" size="small" (click)="quitarTarea(i)">
+          <ion-icon slot="start" name="trash-outline"></ion-icon>
+          Quitar
+        </ion-button>
+      }
     </div>
 
     <ion-list inset="true">
@@ -162,15 +204,32 @@
       </ion-item>
       @for (p of t.personal; track p.id) {
         <ion-item>
-          <ion-label class="persona">{{ p.nombre }}</ion-label>
+          <ion-label class="persona">
+            {{ p.nombre }}
+            @if (editando()) {
+              @switch (estadoPersona().get(p.id)) {
+                @case ('ENVIADO') { }
+                @case (undefined) { <p class="pendiente">Nueva en la tarea</p> }
+                @default { <p class="pendiente">Sin enviar</p> }
+              }
+            }
+          </ion-label>
         </ion-item>
       }
     </ion-list>
 
     <ion-list inset="true">
+      @if (editando()?.comentario; as previo) {
+        <ion-item lines="none">
+          <ion-label>
+            <p>Comentario anterior</p>
+            <span class="persona">{{ previo }}</span>
+          </ion-label>
+        </ion-item>
+      }
       <ion-item>
         <ion-input
-          label="Comentarios"
+          [label]="editando() ? 'Agregar comentario' : 'Comentarios'"
           labelPlacement="stacked"
           placeholder="Opcional"
           [value]="t.comentario"
@@ -189,12 +248,14 @@
       </div>
     }
 
-    <div class="fila-botones">
-      <ion-button expand="block" fill="outline" (click)="agregarTarea()">
-        <ion-icon slot="start" name="add-outline"></ion-icon>
-        Siguiente tarea
-      </ion-button>
-    </div>
+    @if (!editando()) {
+      <div class="fila-botones">
+        <ion-button expand="block" fill="outline" (click)="agregarTarea()">
+          <ion-icon slot="start" name="add-outline"></ion-icon>
+          Siguiente tarea
+        </ion-button>
+      </div>
+    }
   }
 
   <!-- ==================== Último paso: revisión ==================== -->
@@ -238,9 +299,16 @@
       </ion-list>
     }
 
-    <div class="banner info">
-      Cada AM viaja como un registro propio.
-    </div>
+    @if (editando()) {
+      <div class="banner info">
+        Lo ya enviado se corrige con un registro de edición que sale primero en la cola;
+        lo que no salió del equipo se reescribe.
+      </div>
+    } @else {
+      <div class="banner info">
+        Cada AM viaja como un registro propio.
+      </div>
+    }
 
     @if (problemas().length > 0) {
       <div class="banner alerta">
@@ -255,21 +323,24 @@
     <div class="fila-botones">
       <ion-button expand="block" [disabled]="!puedeGuardar()" (click)="guardar()">
         <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
-        Guardar {{ tareas().length }} tarea(s)
+        {{ editando() ? 'Guardar cambios' : 'Guardar ' + tareas().length + ' tarea(s)' }}
       </ion-button>
     </div>
   }
+  }
 </ion-content>
 
-<ion-footer>
-  <app-barra-pasos
-    [indice]="paso()"
-    [total]="totalPasos()"
-    [etiqueta]="etiquetaPaso()"
-    (anterior)="anterior()"
-    (siguiente)="siguiente()"
-  ></app-barra-pasos>
-</ion-footer>
+@if (vista() === 'nueva' || editando()) {
+  <ion-footer>
+    <app-barra-pasos
+      [indice]="paso()"
+      [total]="totalPasos()"
+      [etiqueta]="etiquetaPaso()"
+      (anterior)="anterior()"
+      (siguiente)="siguiente()"
+    ></app-barra-pasos>
+  </ion-footer>
+}
 
 <!-- Ventana flotante, no pantalla completa: se cierra tocando fuera
      (backdropDismiss viene activado). Los estilos están en styles.scss. -->

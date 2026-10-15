@@ -326,7 +326,8 @@ class V4 extends RestController
         //   pm      (por defecto) -> todo MENOS las subtareas que se pesan
         //   cosecha                -> solo las subtareas que se pesan
         $modulo = $this->input->get('modulo', TRUE);
-        $modulo = ($modulo === 'cosecha') ? 'cosecha' : 'pm';
+        //   todos                  -> las dos listas (edicion de AM en la app)
+        $modulo = in_array($modulo, array('cosecha', 'todos'), TRUE) ? $modulo : 'pm';
 
         $db = $this->requireDb();
 
@@ -384,7 +385,7 @@ class V4 extends RestController
                 // Lista vacia -> pantalla vacia: mejor nada que ofrecer cerrar
                 // lo que no es suyo.
                 $db->where_in('am.subtarea_id', empty($cos) ? array(0) : $cos);
-            } elseif (!empty($cos)) {
+            } elseif ($modulo === 'pm' && !empty($cos)) {
                 $db->where_not_in('am.subtarea_id', $cos);
             }
             $q = $db->order_by('am.fecha_proceso, per.nombre')->get();
@@ -524,7 +525,7 @@ class V4 extends RestController
     const SYNC_MAX_RECORDS = 200;
 
     /** Tipos que se saben recibir. El resto se omite de `results`. */
-    private static $SYNC_TIPOS = array('am', 'pm', 'cosecha', 'riego',
+    private static $SYNC_TIPOS = array('am', 'am_edicion', 'pm', 'cosecha', 'riego',
         'pc_proceso', 'pc_etapa', 'pc_calidad_ferm', 'pc_calidad_sec', 'pc_resultado');
 
     /** Las cinco etapas de una partida y su orden. */
@@ -694,6 +695,8 @@ class V4 extends RestController
             $db->trans_begin();
             if ($tipo === 'am') {
                 $res = $this->sync_am($db, $guid, $payload, $cad, $alias, $offset, $ahora);
+            } elseif ($tipo === 'am_edicion') {
+                $res = $this->sync_am_edicion($db, $guid, $payload, $cad, $alias, $offset, $ahora);
             } elseif ($tipo === 'pm') {
                 $res = $this->sync_pm($db, $guid, $payload, $cad, $alias, $offset, $ahora);
             } elseif ($tipo === 'cosecha') {
@@ -1148,6 +1151,8 @@ class V4 extends RestController
             // Riego NO cierra nada: su id publico es el suyo propio, no el de
             // ningun AM. Es una bitacora, no un cierre.
             $q = $db->select('id')->from('lfp_riego')->where('guid', $guid)->limit(1)->get();
+        } elseif ($tipo === 'am_edicion') {
+            $q = $db->select('lfp_am_id AS id')->from('lfp_am_edicion')->where('guid', $guid)->limit(1)->get();
         } elseif ($tipo === 'pm') {
             $q = $db->select('id')->from('lfp_am')->where('cierre_guid', $guid)->limit(1)->get();
         } else {
@@ -1329,6 +1334,156 @@ class V4 extends RestController
     // PM — CIERRE de una asignacion AM, no un registro suelto
     // -----------------------------------------------------------------
 
+    // -----------------------------------------------------------------
+    // AM — edicion de una tarea abierta (v0.1.60)
+    // -----------------------------------------------------------------
+
+    /**
+     * Corrige una tarea AM abierta sin tocar su guid. La edicion es un
+     * registro propio que apunta al AM por `am_guid`:
+     *
+     *   anular     quita a la persona de la tarea: cierra la fila con
+     *              cierre_origen = 'anulada' y la libera para otra tarea.
+     *   modificar  estado completo nuevo: cultivo_id, lote_id, subtarea_id,
+     *              modulo_ids; `comentario` se agrega al anterior.
+     *
+     * Idempotencia por `lfp_am_edicion.guid` (UNIQUE): un reenvio vuelve como
+     * `duplicate` desde sync_id_publico y el comentario no se agrega dos veces.
+     * Si el AM todavia no llego se devuelve NULL (PENDIENTE), igual que el PM.
+     */
+    private function sync_am_edicion($db, $guid, $p, $cad, $alias, $offset, $ahora)
+    {
+        $am_guid = isset($p['am_guid']) && is_string($p['am_guid']) ? trim($p['am_guid']) : '';
+        if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $am_guid)) {
+            return $this->sync_rechazo($guid, 'am_guid ausente o ilegible: la edicion corrige una tarea AM');
+        }
+        $accion = isset($p['accion']) && is_string($p['accion']) ? trim($p['accion']) : '';
+        if ($accion !== 'modificar' && $accion !== 'anular') {
+            return $this->sync_rechazo($guid, 'accion debe ser modificar o anular');
+        }
+
+        // FOR UPDATE: el UPDATE de `modificar` puede no cambiar ninguna fila
+        // (mismos valores) y affected_rows no distingue eso de "ya cerrada".
+        $q = $db->query(
+            'SELECT id, finca_id, responsable_id, personal_id, cultivo_id, lote_id, modulos,
+                    subtarea_id, comentario, cierre_guid, cierre_origen
+               FROM lfp_am WHERE guid = ? LIMIT 1 FOR UPDATE', array($am_guid));
+        if ($q === FALSE) {
+            return NULL;
+        }
+        $am = $q->row();
+        if (!$am) {
+            return NULL;
+        }
+        $trabajador_id = $this->sync_int($p, 'trabajador_id');
+        if ($trabajador_id !== NULL && $trabajador_id !== (int) $am->personal_id) {
+            return $this->sync_rechazo($guid,
+                'esa tarea de la manana no es de '
+                . $this->sync_nombre($db, 'z_personal', 'nombre', $trabajador_id)
+                . ', es de ' . $this->sync_nombre($db, 'z_personal', 'nombre', (int) $am->personal_id));
+        }
+        if ($am->cierre_guid !== NULL) {
+            return $this->sync_rechazo($guid, $am->cierre_origen === 'anulada'
+                ? 'esa persona ya fue quitada de la tarea'
+                : 'esa tarea de la manana ya fue cerrada: no se puede editar');
+        }
+
+        $comentario = $this->sync_texto($p, 'comentario', 255);
+        $base = array(
+            'guid'                => $guid,
+            'lfp_am_id'           => (int) $am->id,
+            'accion'              => $accion,
+            'comentario'          => $comentario,
+            'device_alias'        => $alias,
+            'created_at_device'   => $cad->format('Y-m-d H:i:s'),
+            'received_at_server'  => date('Y-m-d H:i:s', $ahora),
+            'device_clock_offset' => $offset,
+        );
+
+        if ($accion === 'anular') {
+            $ok = $db->set(array(
+                    'cantidad'                 => 0,
+                    'comentario_cierre'        => $comentario,
+                    'cierre_guid'              => $guid,
+                    'cierre_device_alias'      => $alias,
+                    'cierre_created_at_device' => $cad->format('Y-m-d H:i:s'),
+                    'cierre_received_at'       => date('Y-m-d H:i:s', $ahora),
+                    'cierre_offset'            => $offset,
+                    'cierre_origen'            => 'anulada',
+                ))
+                ->where('id', (int) $am->id)
+                ->where('cierre_guid IS NULL', NULL, FALSE)
+                ->update('lfp_am');
+            if ($ok === FALSE) {
+                return $this->sync_error_insert($db, $guid, 'am_edicion');
+            }
+            $base['antes'] = json_encode(array('personal_id' => (int) $am->personal_id));
+            if ($db->insert('lfp_am_edicion', $base) === FALSE) {
+                return $this->sync_error_insert($db, $guid, 'am_edicion');
+            }
+            return array('guid' => $guid, 'status' => 'created', 'id' => (int) $am->id);
+        }
+
+        $ids = array(
+            'finca_id'    => (int) $am->finca_id,
+            'cultivo_id'  => $this->sync_int($p, 'cultivo_id'),
+            'lote_id'     => $this->sync_int($p, 'lote_id'),
+            'subtarea_id' => $this->sync_int($p, 'subtarea_id'),
+        );
+        foreach (array('cultivo_id', 'lote_id', 'subtarea_id') as $campo) {
+            if ($ids[$campo] === NULL) {
+                return $this->sync_rechazo($guid, $campo . ' ausente o no es un entero positivo');
+            }
+        }
+        $err = $this->sync_valida_catalogos($db, $ids);
+        if ($err !== NULL) {
+            return $this->sync_rechazo($guid, $err);
+        }
+        $modulos = $this->sync_lista_ids($p, 'modulo_ids');
+        if ($modulos === NULL) {
+            return $this->sync_rechazo($guid, 'modulo_ids debe ser una lista de enteros positivos');
+        }
+        foreach ($modulos as $mid) {
+            if (!$this->sync_modulo_de_lote($db, $mid, $ids['lote_id'])) {
+                return $this->sync_rechazo($guid, $this->sync_motivo_modulo($db, $mid, $ids['lote_id']));
+            }
+        }
+
+        $nuevo = array(
+            'cultivo_id'  => $ids['cultivo_id'],
+            'lote_id'     => $ids['lote_id'],
+            'subtarea_id' => $ids['subtarea_id'],
+            'modulos'     => $this->sync_modulos_csv($modulos),
+        );
+        if ($comentario !== NULL) {
+            $previo = trim((string) $am->comentario);
+            $nuevo['comentario'] = mb_substr($previo === '' ? $comentario : $previo . ' | ' . $comentario, 0, 255);
+        }
+        $antes = array();
+        $despues = array();
+        foreach ($nuevo as $campo => $valor) {
+            $viejo = $am->$campo;
+            if ((string) $viejo !== (string) $valor) {
+                $antes[$campo] = $viejo;
+                $despues[$campo] = $valor;
+            }
+        }
+
+        if (!empty($despues)) {
+            $ok = $db->set($despues)->where('id', (int) $am->id)
+                     ->where('cierre_guid IS NULL', NULL, FALSE)->update('lfp_am');
+            if ($ok === FALSE) {
+                return $this->sync_error_insert($db, $guid, 'am_edicion');
+            }
+        }
+        $base['antes'] = json_encode($antes, JSON_UNESCAPED_UNICODE);
+        $base['despues'] = json_encode($despues, JSON_UNESCAPED_UNICODE);
+        if ($db->insert('lfp_am_edicion', $base) === FALSE) {
+            return $this->sync_error_insert($db, $guid, 'am_edicion');
+        }
+        return array('guid' => $guid, 'status' => 'created', 'id' => (int) $am->id);
+    }
+
     /**
      * Decision de Kevin (2026-09-01): un PM es el reflejo de un AM. La app ya
      * no crea tareas en PM: elige una asignacion AM abierta y carga el avance.
@@ -1357,7 +1512,7 @@ class V4 extends RestController
             return $this->sync_rechazo($guid, 'am_guid ausente o ilegible: el PM cierra una tarea AM');
         }
 
-        $q = $db->select('id, fecha_proceso, responsable_id, personal_id, cierre_guid, subtarea_id')
+        $q = $db->select('id, fecha_proceso, responsable_id, personal_id, cierre_guid, cierre_origen, subtarea_id')
                 ->from('lfp_am')->where('guid', $am_guid)->limit(1)->get();
         if ($q === FALSE) {
             return NULL;   // la base no responde: PENDIENTE
@@ -1399,7 +1554,9 @@ class V4 extends RestController
             // otro es un segundo cierre de la misma tarea.
             return $this->sync_rechazo(
                 $guid,
-                'esa tarea de la manana ya fue cerrada'
+                $am->cierre_origen === 'anulada'
+                    ? 'esa persona fue quitada de la tarea desde la edicion del AM'
+                    : 'esa tarea de la manana ya fue cerrada'
             );
         }
 
@@ -1501,7 +1658,7 @@ class V4 extends RestController
                 'am_guid ausente o ilegible: la cosecha cierra una tarea AM');
         }
 
-        $q = $db->select('id, fecha_proceso, responsable_id, personal_id, cierre_guid, subtarea_id, modulos')
+        $q = $db->select('id, fecha_proceso, responsable_id, personal_id, cierre_guid, cierre_origen, subtarea_id, modulos')
                 ->from('lfp_am')->where('guid', $am_guid)->limit(1)->get();
         if ($q === FALSE) {
             return NULL;
@@ -1525,7 +1682,9 @@ class V4 extends RestController
                 . ', es de ' . $this->sync_nombre($db, 'z_personal', 'nombre', (int) $am->personal_id));
         }
         if ($am->cierre_guid !== NULL) {
-            return $this->sync_rechazo($guid, 'esa tarea de la manana ya fue cerrada');
+            return $this->sync_rechazo($guid, $am->cierre_origen === 'anulada'
+                ? 'esa persona fue quitada de la tarea desde la edicion del AM'
+                : 'esa tarea de la manana ya fue cerrada');
         }
 
         $sacos = $this->sync_sacos($p);

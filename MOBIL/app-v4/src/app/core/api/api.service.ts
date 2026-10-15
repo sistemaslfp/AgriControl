@@ -215,7 +215,7 @@ export class ApiService {
   amAbiertos(
     fecha: string,
     fincaId: number | null,
-    modulo: 'pm' | 'cosecha' = 'pm',
+    modulo: 'pm' | 'cosecha' | 'todos' = 'pm',
   ): Promise<AmAbiertosResponse> {
     const q = `am_abiertos?fecha=${encodeURIComponent(fecha)}` +
       (fincaId !== null ? `&finca_id=${fincaId}` : '') +

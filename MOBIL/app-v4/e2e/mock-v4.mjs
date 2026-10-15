@@ -24,6 +24,7 @@ let lotes = [];
 // ni /v4/am_abiertos ni la regla de "el PM espera si su AM no llego".
 let amRecibidos = new Map();   // am_guid -> {payload, personas:[ids]}
 let cerradas = new Set();      // `${am_guid}|${personal_id}`
+let ediciones = new Map();     // guid de am_edicion -> id del AM (idempotencia)
 // Postcosecha: las partidas creadas por sync y los dias de cosecha que quedan.
 // El lot_code lo inventa el mock igual que el servidor: dddnnaa.
 let partidas = new Map();      // guid -> { id, lot_code, payload, etapas, calidades }
@@ -57,7 +58,7 @@ const server = http.createServer((req, res) => {
     let b = ''; req.on('data', (c) => (b += c));
     return req.on('end', () => {
       modo = JSON.parse(b).modo; lotes = [];
-      amRecibidos = new Map(); cerradas = new Set();
+      amRecibidos = new Map(); cerradas = new Set(); ediciones = new Map();
       json(200, { modo });
     });
   }
@@ -80,14 +81,15 @@ const server = http.createServer((req, res) => {
     if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
       return json(400, { error: 'Falta el parametro fecha (YYYY-MM-DD)' });
     }
-    const modulo = u.searchParams.get('modulo') === 'cosecha' ? 'cosecha' : 'pm';
+    const pedido = u.searchParams.get('modulo');
+    const modulo = pedido === 'cosecha' || pedido === 'todos' ? pedido : 'pm';
     const asignaciones = [];
     let n = 1;
     for (const [guid, am] of amRecibidos) {
       if (!String(am.payload.fecha_proceso).startsWith(fecha)) continue;
       // Un registro = una persona: el AM ya trae personal_id en singular.
       const suyo = MODULO_DE_SUBTAREA[am.payload.subtarea_id] ?? 'pm';
-      if (modulo === 'cosecha' ? suyo !== 'cosecha' : suyo !== 'pm') continue;
+      if (modulo !== 'todos' && (modulo === 'cosecha' ? suyo !== 'cosecha' : suyo !== 'pm')) continue;
       for (const pid of [am.payload.personal_id]) {
         if (!pid || cerradas.has(`${guid}|${pid}`)) continue;
         asignaciones.push({
@@ -281,6 +283,31 @@ const server = http.createServer((req, res) => {
           }
           cerradas.add(k);
           // El id que vuelve es SIEMPRE el del AM, tambien en cosecha.
+          rs.push({ guid: r.guid, status: 'created', id: am.id });
+          continue;
+        }
+        if (r.tipo === 'am_edicion') {
+          // Mismo contrato que sync_am_edicion() de V4.php.
+          if (ediciones.has(r.guid)) {
+            rs.push({ guid: r.guid, status: 'duplicate', id: ediciones.get(r.guid) });
+            continue;
+          }
+          const am = amRecibidos.get(r.payload?.am_guid);
+          if (!am) continue;
+          const k = `${r.payload.am_guid}|${am.payload.personal_id}`;
+          if (cerradas.has(k)) {
+            rs.push({ guid: r.guid, status: 'rejected',
+                      reason: 'esa tarea de la manana ya fue cerrada: no se puede editar' });
+            continue;
+          }
+          if (r.payload.accion === 'anular') {
+            cerradas.add(k);
+          } else {
+            for (const c of ['cultivo_id', 'lote_id', 'subtarea_id', 'modulo_ids']) {
+              am.payload[c] = r.payload[c];
+            }
+          }
+          ediciones.set(r.guid, am.id);
           rs.push({ guid: r.guid, status: 'created', id: am.id });
           continue;
         }

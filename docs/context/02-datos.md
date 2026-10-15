@@ -22,6 +22,7 @@ Schema **`lfp_prodapp`** sobre **MariaDB 10.4.18**. Conviven dos generaciones:
 | `04-vistas-v4.sql` | vistas `vw_lfp_*` (mismo contrato de columnas que su equivalente v3) |
 | `05-ajustes-pago-v4.sql` | repunta los ajustes de pago a `lfp_am` y crea `vw_lfp_ajuste_pago` |
 | `06-usuarios-hacienda.sql` | `users.finca_id`, grupos 2/3 renombrados y grupo 4 |
+| `09-edicion-am.sql` | crea `lfp_am_edicion`; las vistas de pago, AM y PM excluyen `cierre_origen = 'anulada'` |
 
 `_historico/` es la historia de desarrollo (tablas `reg_*` intermedias):
 **no se corre**. Una migración aplicada en producción no se reescribe.
@@ -57,6 +58,7 @@ Schema **`lfp_prodapp`** sobre **MariaDB 10.4.18**. Conviven dos generaciones:
 | `lfp_cosecha` | el cierre de un AM de cosecha | `lfp_am_id` único; su `guid` = `lfp_am.cierre_guid` |
 | `lfp_cosecha_saco` | un saco de una cosecha (`numero`, `libras`, `modulo_id` del AM) | `(cosecha_id, numero)` |
 | `lfp_riego` | una línea de bitácora de riego (lote, módulo, minutos, volumen) | `guid`. **No cuelga de `lfp_am`** |
+| `lfp_am_edicion` | una corrección de un AM abierto desde la app (`modificar`/`anular`) | `guid` único (idempotencia); `antes`/`despues` en JSON |
 | `lfp_flag` | un rechazo, duplicado o error de `/v4/sync` (`origen`, `codigo`, `payload`) | la escribe `V4.php` |
 | `mig_descarte` | una fila v3 que no se migró o se migró marcada | `motivo`, `payload` |
 
@@ -65,7 +67,7 @@ Columnas clave de `lfp_am`: `fecha_proceso`, `finca_id`, `responsable_id`,
 `subtarea_id`, `personal_id`, `captura_guid` (agrupa las N personas de un
 mismo formulario), `justificacion_retro`, `origen`; y el cierre: `cantidad`,
 `hora_cierre`, `comentario_cierre`, `justificacion_retro_cierre`,
-`responsable_cierre_id`, `cierre_guid`, `cierre_origen` (`pm`/`cosecha`),
+`responsable_cierre_id`, `cierre_guid`, `cierre_origen` (`pm`/`cosecha`/`anulada`),
 más marcas de dispositivo (`device_alias`, `*_at_device`, `*_offset`).
 
 **Año y semana no se guardan**: se derivan con `WEEK(fecha,3)` /

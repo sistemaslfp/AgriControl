@@ -322,8 +322,13 @@ export class SyncQueueService {
     const filas = await this.database.exclusivo(async () => {
       const db = await this.database.abrir();
       const lote = await db.query(
+        // Prioridad por tipo (v0.1.60): una edicion solo existe para un AM que
+        // ya esta en el servidor, asi que puede ir primero sin riesgo; y tiene
+        // que ir primero para que quitar a alguien de una tarea lo libere antes
+        // de que llegue su AM nuevo o el cierre de la tarde.
         `SELECT * FROM sync_queue WHERE estado = 'PENDIENTE'
-         ORDER BY created_at_device ASC, guid ASC LIMIT ?;`,
+         ORDER BY CASE tipo WHEN 'am_edicion' THEN 0 WHEN 'am' THEN 1 ELSE 2 END,
+                  created_at_device ASC, guid ASC LIMIT ?;`,
         [SyncQueueService.TAMANO_LOTE],
       );
       const f = (lote.values ?? []) as RegistroCola[];
@@ -434,6 +439,7 @@ export class SyncQueueService {
             WHERE guid = ?;`,
           [r.reason ?? 'Rechazado por el servidor sin motivo', ahora, guid],
         );
+        await this.revertirEdicion(guid);
         await this.auditar('RECHAZADO', guid, r.reason ?? null);
         rechazados++;
       } else {
@@ -720,6 +726,7 @@ export class SyncQueueService {
         ` payload=${String(fila['payload'])}`,
     );
 
+    await this.revertirEdicion(guid);
     const r = await db.run(
       `DELETE FROM sync_queue WHERE guid = ? AND estado = 'RECHAZADO';`,
       [guid],
@@ -769,6 +776,7 @@ export class SyncQueueService {
       `tipo=${String(fila['tipo'])} payload=${String(fila['payload'])}`,
     );
 
+    await this.revertirEdicion(guid);
     const r = await db.run(
       `DELETE FROM sync_queue WHERE guid = ? AND estado = 'PENDIENTE' AND acked_at IS NULL;`,
       [guid],
@@ -780,6 +788,86 @@ export class SyncQueueService {
     await this.database.persistir();
     await this.refrescarConteo();
     return { ok: true };
+  }
+
+  /**
+   * Reescribe un AM que todavia no salio del equipo (edicion de una tarea
+   * abierta). Mismo resguardo que el descarte: el estado se revalida en el
+   * UPDATE, porque el envio automatico pudo haberlo tomado recien.
+   */
+  async reescribirPendiente(
+    guid: string,
+    payload: unknown,
+    meta?: RegistroMeta,
+  ): Promise<{ ok: true } | { error: string }> {
+    await this.inicializado;
+    return this.database.exclusivo(async () => {
+      const db = await this.database.abrir();
+      const q = await db.query(
+        `SELECT payload FROM sync_queue
+          WHERE guid = ? AND estado = 'PENDIENTE' AND acked_at IS NULL LIMIT 1;`,
+        [guid],
+      );
+      const fila = (q.values ?? [])[0] as Record<string, unknown> | undefined;
+      if (!fila) {
+        return { error: 'Ese registro se esta enviando: espera unos segundos y vuelve a intentar.' };
+      }
+      await this.auditar('EDICION_PENDIENTE', guid, `payload_anterior=${String(fila['payload'])}`);
+      const r = await db.run(
+        `UPDATE sync_queue SET payload = ?, meta = COALESCE(?, meta)
+          WHERE guid = ? AND estado = 'PENDIENTE' AND acked_at IS NULL;`,
+        [JSON.stringify(payload), meta ? JSON.stringify(meta) : null, guid],
+      );
+      if ((r.changes?.changes ?? 0) === 0) {
+        return { error: 'Ese registro se esta enviando: espera unos segundos y vuelve a intentar.' };
+      }
+      await this.database.persistir();
+      return { ok: true as const };
+    });
+  }
+
+  /** Cambia solo la `meta` de un registro (la tarjeta de un AM ya enviado y editado). */
+  async actualizarMeta(guid: string, meta: RegistroMeta | null): Promise<void> {
+    await this.inicializado;
+    await this.database.exclusivo(async () => {
+      const db = await this.database.abrir();
+      await db.run(`UPDATE sync_queue SET meta = ? WHERE guid = ?;`, [
+        meta ? JSON.stringify(meta) : null,
+        guid,
+      ]);
+      await this.database.persistir();
+    });
+  }
+
+  /**
+   * Devuelve el espejo local a como estaba antes de una edicion que el
+   * servidor rechazo o que se descarto. Solo actua sobre `am_edicion` con
+   * respaldo; para cualquier otro guid no hace nada. Idempotente.
+   */
+  private async revertirEdicion(guid: string): Promise<void> {
+    const db = await this.database.abrir();
+    const q = await db.query(`SELECT tipo, meta FROM sync_queue WHERE guid = ? LIMIT 1;`, [guid]);
+    const fila = (q.values ?? [])[0] as { tipo?: string; meta?: string | null } | undefined;
+    if (!fila || fila.tipo !== 'am_edicion' || !fila.meta) {
+      return;
+    }
+    let meta: RegistroMeta;
+    try {
+      meta = JSON.parse(fila.meta) as RegistroMeta;
+    } catch {
+      return;
+    }
+    const r = meta.respaldo;
+    if (!r) {
+      return;
+    }
+    await db.run(
+      `INSERT OR REPLACE INTO am_persona_local
+         (guid, personal_id, fecha, lote_id, subtarea_id, created_at, modulos, captura_guid)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+      [r.amGuid, r.personalId, r.fecha, r.loteId, r.subtareaId, r.createdAt, r.modulos, r.capturaGuid],
+    );
+    await db.run(`UPDATE sync_queue SET meta = ? WHERE guid = ? AND tipo = 'am';`, [r.metaAm, r.amGuid]);
   }
 
   /**

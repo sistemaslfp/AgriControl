@@ -18,6 +18,8 @@ import {
   IonList,
   IonModal,
   IonNote,
+  IonSegment,
+  IonSegmentButton,
   IonTitle,
   IonToolbar,
   ToastController,
@@ -26,12 +28,14 @@ import { addIcons } from 'ionicons';
 import {
   addOutline,
   alertCircleOutline,
+  closeOutline,
   cloudUploadOutline,
   peopleOutline,
   trashOutline,
 } from 'ionicons/icons';
 
 import { AsignacionesService } from '../../core/captura/asignaciones.service';
+import { EdicionAmService, EstadoPersona, TareaAbierta } from '../../core/captura/edicion-am.service';
 import { AppConfigService } from '../../core/config/app-config.service';
 import { BootstrapService } from '../../core/bootstrap/bootstrap.service';
 import { CatalogQueryService, OpcionCatalogo, Subtarea } from '../../core/catalog/catalog-query.service';
@@ -46,6 +50,7 @@ import {
   justificacionParaEnviar,
   problemasRetroactivo,
 } from '../../shared/retroactivo.component';
+import { AmAbiertasComponent } from './am-abiertas.component';
 
 interface Ref {
   id: number;
@@ -96,6 +101,7 @@ type Destino =
   templateUrl: './am.page.html',
   styleUrls: ['./am.page.scss'],
   imports: [
+    AmAbiertasComponent,
     BarraPasosComponent,
     SelectorComponent,
     RetroactivoComponent,
@@ -116,6 +122,8 @@ type Destino =
     IonList,
     IonModal,
     IonNote,
+    IonSegment,
+    IonSegmentButton,
     IonTitle,
     IonToolbar,
   ],
@@ -131,6 +139,14 @@ export class AmPage implements OnInit {
   private readonly alert = inject(AlertController);
   private readonly toast = inject(ToastController);
   private readonly router = inject(Router);
+  private readonly edicion = inject(EdicionAmService);
+
+  // --- Nueva captura o edicion de una tarea abierta (v0.1.60) ---
+  readonly vista = signal<'nueva' | 'abiertas'>('nueva');
+  /** La tarea abierta que se esta editando; null = captura nueva. */
+  readonly editando = signal<TareaAbierta | null>(null);
+  /** Estado en la cola de cada persona de la tarea editada, por id. */
+  readonly estadoPersona = signal<Map<number, EstadoPersona>>(new Map());
 
   // --- Encabezado ---
   readonly fechaLocal = signal('');
@@ -231,6 +247,8 @@ export class AmPage implements OnInit {
 
   readonly problemasEncabezado = computed(() => {
     const p: string[] = [];
+    // Editando, el encabezado es el del AM original y no se toca.
+    if (this.editando()) return p;
     const ev = this.evaluacion();
     if (!this.fechaLocal()) p.push('Falta la fecha y hora de proceso.');
     if (ev?.futuro) p.push('La fecha de proceso no puede estar en el futuro.');
@@ -251,7 +269,7 @@ export class AmPage implements OnInit {
     if (t.lote?.tieneModulos && t.modulos.length === 0) {
       p.push('Este lote trabaja por módulos: Elige al menos uno.');
     }
-    if (t.personal.length === 0) {
+    if (t.personal.length === 0 && !this.editando()) {
       p.push('Sin personal no hay programación: agrega al menos una persona.');
     }
     return p;
@@ -277,7 +295,14 @@ export class AmPage implements OnInit {
   );
 
   constructor() {
-    addIcons({ addOutline, alertCircleOutline, cloudUploadOutline, peopleOutline, trashOutline });
+    addIcons({
+      addOutline,
+      alertCircleOutline,
+      closeOutline,
+      cloudUploadOutline,
+      peopleOutline,
+      trashOutline,
+    });
   }
 
   async ngOnInit(): Promise<void> {
@@ -287,9 +312,19 @@ export class AmPage implements OnInit {
     // pre-seleccionar nada. Es idempotente.
     await this.config.cargar();
     await this.bootstrap.cargar();
-    this.fechaLocal.set(this.fechas.ahoraLocal());
     this.fincas = await this.catalogo.fincas();
     this.cultivos = await this.catalogo.cultivos();
+    this.aplicarDefectos();
+  }
+
+  private aplicarDefectos(): void {
+    this.fechaLocal.set(this.fechas.ahoraLocal());
+    this.retroactivo.set(false);
+    this.justificacion.set('');
+    this.responsable.set(null);
+    this.finca.set(null);
+    this.tareas.set([AmPage.tareaVacia()]);
+    this.paso.set(0);
 
     // Finca por defecto de Configuración; si hay una sola, tampoco tiene
     // sentido preguntar.
@@ -337,6 +372,9 @@ export class AmPage implements OnInit {
   }
 
   agregarTarea(): void {
+    if (this.editando()) {
+      return;
+    }
     const previa = this.tareas()[this.tareas().length - 1];
     const nueva = AmPage.tareaVacia();
     // Precarga decidida por Kevin (2026-08-31): SOLO cultivo y lote. La
@@ -608,6 +646,10 @@ export class AmPage implements OnInit {
   // ------------------------------------------------------------------
 
   async guardar(): Promise<void> {
+    if (this.editando()) {
+      await this.guardarEdicion();
+      return;
+    }
     if (!this.puedeGuardar()) {
       this.irA(this.indiceRevision());
       return;
@@ -707,6 +749,155 @@ export class AmPage implements OnInit {
         'Se envían solos cuando haya red.',
     );
     await this.router.navigateByUrl('/menu');
+  }
+
+  // ------------------------------------------------------------------
+  // Edicion de una tarea abierta
+  // ------------------------------------------------------------------
+
+  /** La captura nueva a medias se guarda al entrar a editar y vuelve al salir. */
+  private capturaEnCurso: {
+    fechaLocal: string;
+    retroactivo: boolean;
+    justificacion: string;
+    finca: Ref | null;
+    responsable: Ref | null;
+    tareas: TareaAm[];
+    paso: number;
+  } | null = null;
+
+  async entrarEdicion(t: TareaAbierta): Promise<void> {
+    this.capturaEnCurso = {
+      fechaLocal: this.fechaLocal(),
+      retroactivo: this.retroactivo(),
+      justificacion: this.justificacion(),
+      finca: this.finca(),
+      responsable: this.responsable(),
+      tareas: this.tareas(),
+      paso: this.paso(),
+    };
+    const finca = this.fincas.find((f) => f.id === t.fincaId);
+    const responsables = await this.catalogo.responsables(t.fincaId);
+    const resp = responsables.find((r) => r.id === t.responsableId);
+    const cultivo = this.cultivos.find((c) => c.id === t.cultivoId);
+    const sub = await this.catalogo.subtarea(t.subtareaId);
+    const lote = (await this.catalogo.lotesDeFinca(t.fincaId)).find((l) => l.id === t.loteId);
+    const modulos = (await this.catalogo.modulosDeLote(t.loteId)).filter((m) =>
+      t.moduloIds.includes(m.id),
+    );
+
+    this.finca.set({ id: t.fincaId, nombre: finca?.nombre ?? `Finca ${t.fincaId}` });
+    this.responsable.set({
+      id: t.responsableId,
+      nombre: resp?.nombre ?? `Responsable ${t.responsableId}`,
+    });
+    this.fechaLocal.set(t.fechaProceso.slice(0, 19));
+    this.tareas.set([
+      {
+        cultivo: cultivo ? { id: cultivo.id, nombre: cultivo.nombre } : null,
+        tarea: sub ? { id: sub.tareaId, nombre: sub.tareaNombre } : null,
+        lote: lote
+          ? { id: lote.id, nombre: lote.nombre, tieneModulos: lote.tieneModulos }
+          : { id: t.loteId, nombre: t.lote, tieneModulos: t.moduloIds.length > 0 },
+        subtarea: sub,
+        modulos: modulos.map((m) => ({ id: m.id, nombre: m.nombre })),
+        personal: t.personas.map((p) => ({ id: p.personalId, nombre: p.nombre })),
+        comentario: '',
+      },
+    ]);
+    this.estadoPersona.set(new Map(t.personas.map((p) => [p.personalId, p.estado])));
+    this.editando.set(t);
+    this.paso.set(1);
+  }
+
+  cancelarEdicion(): void {
+    this.editando.set(null);
+    this.estadoPersona.set(new Map());
+    const c = this.capturaEnCurso;
+    this.capturaEnCurso = null;
+    if (c) {
+      this.fechaLocal.set(c.fechaLocal);
+      this.retroactivo.set(c.retroactivo);
+      this.justificacion.set(c.justificacion);
+      this.finca.set(c.finca);
+      this.responsable.set(c.responsable);
+      this.tareas.set(c.tareas);
+      this.paso.set(c.paso);
+    } else {
+      this.aplicarDefectos();
+    }
+    this.vista.set('abiertas');
+  }
+
+  cambiarVista(v: 'nueva' | 'abiertas'): void {
+    if (this.editando()) {
+      this.cancelarEdicion();
+    }
+    this.vista.set(v);
+  }
+
+  private async guardarEdicion(): Promise<void> {
+    const original = this.editando();
+    const t = this.tareas()[0];
+    if (!original || !t || !this.puedeGuardar()) {
+      this.irA(this.indiceRevision());
+      return;
+    }
+    const quedan = new Set(t.personal.map((p) => p.id));
+    const quitadas = original.personas.filter((p) => !quedan.has(p.personalId));
+    if (quitadas.length > 0) {
+      const todas = t.personal.length === 0;
+      const ok = await this.confirmar(
+        todas ? 'Anular la tarea' : 'Quitar personal',
+        (todas
+          ? 'La tarea se queda sin personal: se anula para todos.\n\n'
+          : 'Estas personas salen de la tarea y quedan libres para otra:\n\n') +
+          quitadas.map((p) => `• ${p.nombre}`).join('\n'),
+      );
+      if (!ok) {
+        return;
+      }
+    }
+
+    this.guardando.set(true);
+    try {
+      const r = await this.edicion.guardar(original, {
+        cultivoId: t.cultivo!.id,
+        loteId: t.lote!.id,
+        subtareaId: t.subtarea!.id,
+        moduloIds: t.modulos.map((m) => m.id),
+        personalIds: t.personal.map((p) => p.id),
+        comentarioNuevo: t.comentario,
+      });
+      if ('error' in r) {
+        await this.bloqueo('No se guardaron los cambios', r.error);
+        return;
+      }
+      await this.aviso(`${r.resumen} Se envían solos cuando haya red.`);
+    } catch (e) {
+      await this.bloqueo(
+        'No se guardaron todos los cambios',
+        `Revisa la tarea en Abiertas antes de volver a intentar. Detalle: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return;
+    } finally {
+      this.guardando.set(false);
+    }
+    this.cancelarEdicion();
+  }
+
+  private async confirmar(titulo: string, mensaje: string): Promise<boolean> {
+    const a = await this.alert.create({
+      header: titulo,
+      message: mensaje,
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Continuar', role: 'confirm' },
+      ],
+    });
+    await a.present();
+    const { role } = await a.onDidDismiss();
+    return role === 'confirm';
   }
 
   // ------------------------------------------------------------------

@@ -78,6 +78,7 @@ const CATEGORIAS: { cat: Categoria; etiqueta: string }[] = [
 ];
 
 export function categoriaDe(t: TipoRegistro): Categoria {
+  if (t === 'am_edicion') return 'am';
   return t === 'am' || t === 'pm' || t === 'cosecha' || t === 'riego' ? t : 'poscosecha';
 }
 
@@ -454,6 +455,10 @@ export class RegistrosPage implements OnInit {
     if (r.tipo === 'pm') {
       return `${r.estado}|pm|${p['am_guid'] ?? r.guid}`;
     }
+    // Una edicion se agrupa por el guardado que la produjo y por lo que hizo.
+    if (r.tipo === 'am_edicion') {
+      return [r.estado, r.tipo, m?.edicion ?? r.guid, p['accion'] ?? ''].join('|');
+    }
     // Los pc_* cuelgan todos de una partida: `proceso_guid` en el payload
     // (o el guid propio para pc_proceso, que ES la partida). Agrupar por eso
     // es lo que de verdad los identifica -- y a diferencia de lote_id o
@@ -593,6 +598,9 @@ export class RegistrosPage implements OnInit {
       let laborTexto: string;
       if (primero.tipo === 'riego') {
         laborTexto = this.tiempoRiego(p['tiempo_riego_min']);
+      } else if (primero.tipo === 'am_edicion') {
+        const nombreSub = m?.subtarea ?? [sub?.tareaNombre, sub?.nombre].filter((x) => !!x).join(' / ');
+        laborTexto = (p['accion'] === 'anular' ? 'Quitada de: ' : 'Corregida: ') + nombreSub;
       } else if (m?.subtarea) {
         laborTexto = m.subtarea;
       } else if (primero.tipo.startsWith('pc_')) {
@@ -658,6 +666,8 @@ export class RegistrosPage implements OnInit {
     switch (t) {
       case 'am':
         return 'AM';
+      case 'am_edicion':
+        return 'AM · Edición';
       case 'pm':
         return 'PM';
       case 'cosecha':

@@ -403,6 +403,7 @@ class PM extends Public_controller
 
             // Una fila de lfp_am sin cierre es una programacion AM, no un PM.
             $crud->where('cierre_guid IS NOT NULL', null, false);
+            $crud->where("COALESCE(cierre_origen, '') <> 'anulada'", null, false);
 
             if ($state == 'export' || $state == 'print') {
                 if ($this->uri->segment(4) === "fechaDesde") {

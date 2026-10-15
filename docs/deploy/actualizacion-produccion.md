@@ -183,31 +183,28 @@ no hay script que automatice esto — es manual hasta que se decida armar uno.
 8. Si algo falla y no se resuelve rápido, seguir el rollback (sección 7) en
    vez de seguir probando en vivo.
 
-## 6. Comandos y atajos de XAMPP
 
-Asumiendo instalación por defecto en `C:\xampp` **[Confirmar ruta real en esta
-máquina]**:
+## 6. App
+**Desarrollo** (Mobil/app-v4)
+npx ng build -c development   
+npx cap sync Android
 
-| Acción | Cómo |
-|---|---|
-| Abrir el panel de control | `C:\xampp\xampp-control.exe` |
-| Iniciar/detener Apache | Panel de XAMPP → botón **Start**/**Stop** junto a Apache; o `C:\xampp\apache\bin\httpd.exe -k start` / `-k stop` / `-k restart` |
-| Iniciar/detener MySQL/MariaDB | Panel de XAMPP → botón **Start**/**Stop** junto a MySQL |
-| Probar la config de Apache antes de reiniciar | `C:\xampp\apache\bin\httpd.exe -t` (avisa errores de sintaxis en `httpd.conf` o los vhosts sin llegar a tumbar el servicio) |
-| Log de errores de Apache | `C:\xampp\apache\logs\error.log` |
-| Log de acceso de Apache | `C:\xampp\apache\logs\access.log` |
-| Log de errores de MySQL/MariaDB | `C:\xampp\mysql\data\<nombre-de-la-máquina>.err` |
-| Logs propios de la aplicación | `application/logs/` dentro del proyecto |
-| Administrar la base sin línea de comandos | `http://localhost/phpmyadmin` (el puerto puede no ser el 80 — ver nota abajo) |
-| Si Apache/MySQL corren como servicio de Windows en vez de por el panel | `net stop <nombre-servicio>` / `net start <nombre-servicio>` — confirmar el nombre exacto en `services.msc` |
+(Mobil/app-v4/android)
+./gradlew assembleDebug    
 
-**[Confirmar]** — `docs/context/99-riesgos.md` registra que el `base_url` de
-esta app apunta a `http://192.168.100.81:6080/...`, es decir Apache **no**
-necesariamente escucha en el puerto 80 por defecto en esta instalación. Antes
-de usar los comandos de arriba tal cual, confirmar contra la máquina real:
-puerto de Apache, puerto de MySQL (¿3306 estándar o reasignado, como en el
-Docker de desarrollo que usa 3307?) y si XAMPP está en `C:\xampp` o en otra
-ruta.
+**Produccion** (Mobil/app-v4)
+npx ng build -c production   
+npx cap sync Android
+//Crear la clave para la firma de la app
+keytool -genkey -v -keystore C:\claves\lagricontrol.jks -alias lagricontrol -keyalg RSA -keysize 2048 -validity 10000
+
+$bt = (Get-ChildItem "$env:LOCALAPPDATA\Android\Sdk\build-tools" | Sort-Object Name -Descending | Select-Object -First 1).FullName
+$env:Path = "$bt;$env:Path"
+//usar la llave
+npx cap build android --androidreleasetype APK --keystorepath C:\claves\lagricontrol.jks --keystorealias lagricontrol --keystorepass <clave> --keystorealiaspass <clave>
+
+
+
 
 ## 7. Rollback
 
@@ -226,20 +223,4 @@ ruta.
 5. Repetir la verificación del paso 7 de la sección 5 contra la versión
    restaurada.
 
-## 8. Lo que este documento todavía no puede afirmar
 
-Preguntas abiertas que hay que cerrar con Kevin para que este procedimiento
-deje de tener huecos marcados `[Confirmar]`:
-
-- Ruta real de instalación de XAMPP y puertos de Apache/MySQL en la máquina
-  de producción.
-- Si `ENVIRONMENT` en `public/index.php` ya está en `production` en esta
-  instalación o sigue en `development` (afecta si los errores se muestran al
-  público).
-- Si `application/config/database.php` de esta máquina ya está fuera del
-  control de versiones (para que una actualización de código nunca lo toque)
-  o si hoy se edita a mano cada vez.
-- Si existe algún respaldo automatizado de la base de datos, o si todo
-  respaldo es manual como se asume en este documento.
-- Qué migraciones de `docs/db/migrations/` ya corrieron contra esta base real
-  y cuáles siguen pendientes.

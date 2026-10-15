@@ -60,7 +60,7 @@ controllers/V1|V2|V3.php             → API legacy congelada (escribe z_*)
 config/v4.php                        → ventanas, retroactividad, ruteo de cosecha
 helpers/acceso_helper.php            → roles, hacienda, filtros forzados
 helpers/alertas_helper.php           → errores visibles en Grocery CRUD
-docs/db/migrations/01..08            → esquema V4, en orden
+docs/db/migrations/01..09            → esquema V4, en orden
 MOBIL/                               → app móvil V4 y su documentación
 ```
 
@@ -87,7 +87,7 @@ docker compose logs -f web       # errores de PHP
 docker compose down -v           # reset total, reimporta docs/db/init/*.sql
 docker compose exec web php -l ruta/al/archivo.php   # lint antes de dar por buena una edición
 ```
-Después de un reset hay que correr `docs/db/migrations/01..08` a mano
+Después de un reset hay que correr `docs/db/migrations/01..09` a mano
 (el init solo carga el dump v3). Detalle: `docs/context/07-entorno.md`.
 **No hay build en la web. Es PHP plano; editar = recargar el navegador.**
 La app móvil (`MOBIL/app-v4`) sí se compila; tiene su propia documentación.
