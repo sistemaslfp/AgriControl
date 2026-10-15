@@ -138,6 +138,13 @@ const server = http.createServer((req, res) => {
 
   // catálogo válido en forma pero con PK duplicada: revienta a mitad de la
   // transacción de escritura, que es justo lo que el ROLLBACK debe cubrir.
+  // 'maestros_nuevos': el servidor tiene otra version que la descargada.
+  if (req.url === '/v4/catalogos_version' && modo === 'catalogos_caido') {
+    return json(500, { error: 'No se pudo consultar' });
+  }
+  if (req.url === '/v4/catalogos_version') return json(200, {
+    version: modo === 'maestros_nuevos' ? 'mock-2' : 'mock-1' });
+
   if (req.url === '/v4/catalogos' && modo === 'catalogo_dup') return json(200, {
     version: 'mock-roto',
     fincas: [{ id: 9, nombre: 'FincaNueva', ha: 1 }],
@@ -149,7 +156,7 @@ const server = http.createServer((req, res) => {
     ulabores: [{ id: 4, nombre: 'L' }] });
 
   if (req.url === '/v4/catalogos') return json(200, {
-    version: 'mock-1',
+    version: modo === 'maestros_nuevos' ? 'mock-2' : 'mock-1',
     // DOS fincas, como en produccion: con una sola la app la preselecciona y
     // nunca se ejerce el camino de elegir responsable ANTES que la finca.
     fincas: [{ id: 1, nombre: 'Bellita', ha: 250 },

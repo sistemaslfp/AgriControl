@@ -132,6 +132,7 @@ export class MenuPage implements OnInit {
     await this.catalogos.verificarDisponibles();
     await this.sync.refrescarConteo();
     void this.actualizacion.verificar();
+    void this.catalogos.revisarModificaciones();
   }
 
   async onCelda(celda: CeldaMenu): Promise<void> {

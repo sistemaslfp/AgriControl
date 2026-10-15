@@ -77,6 +77,19 @@
     </div>
   }
 
+  @if (catalogos.hayModificaciones() && catalogos.disponibles()) {
+    <div class="aviso-maestros">
+      <ion-icon name="cloud-download-outline"></ion-icon>
+      <div class="texto">
+        <strong>Hay modificaciones en los maestros</strong>
+        <span>Personal, lotes, módulos o subtareas cambiaron en el servidor.</span>
+      </div>
+      <ion-button size="small" [disabled]="catalogos.actualizando()" (click)="actualizarMaestros()"
+        >Actualizar</ion-button
+      >
+    </div>
+  }
+
   <div class="grilla-menu">
     @for (celda of celdas; track celda.titulo) {
       <button
@@ -106,6 +119,8 @@
         }
         @if (celda.accion === 'maestros' && catalogos.actualizando()) {
           <ion-spinner name="crescent" class="spinner-celda"></ion-spinner>
+        } @else if (celda.accion === 'maestros' && catalogos.hayModificaciones()) {
+          <span class="punto-maestros" aria-label="Hay modificaciones en los maestros"></span>
         }
       </button>
     }

@@ -56,6 +56,10 @@ Siete suites. Verifican promesas que no se pueden comprobar leyendo el código.
   `am_edicion` `anular` con el `am_guid` original, que la persona nueva es un
   `am` con el mismo `captura_guid`, el rechazo si otro equipo ya cerró la tarea
   y el orden de la cola `am_edicion` → `am` → resto.
+
+- **`maestros.spec.mjs`** — aviso de maestros (v0.1.60): banner y punto en
+  Actualizar Maestros cuando `GET /v4/catalogos_version` difiere de la última
+  descarga, que se quitan al actualizar y no avisan sin servidor.
   17 comprobaciones.
 
   **La comprobación 12 es la que vale**: "Actualizar Maestros" pisa
@@ -102,9 +106,10 @@ node e2e/riego.spec.mjs
 node e2e/retroactivo.spec.mjs
 node e2e/actualizacion.spec.mjs
 node e2e/am-edicion.spec.mjs
+node e2e/maestros.spec.mjs
 ```
 
-**Las NUEVE se corren juntas**: **tres veces** un cambio dejó suites rojas
+**Las DIEZ se corren juntas**: **tres veces** un cambio dejó suites rojas
 porque sólo se corrió la que parecía afectada. La tercera (2026-09-11 a
 2026-09-14) duró tres días y no era un texto: la app guardaba los registros y
 **no los enviaba sola, sin avisar**. Ver `MOBIL/PROMPT-CONTINUAR.md`.

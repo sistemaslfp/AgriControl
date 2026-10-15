@@ -135,3 +135,43 @@
   color: var(--ion-color-medium);
   padding: 4px 0;
 }
+
+/* Aviso de maestros: mismo formato que el de version, en ambar. */
+.aviso-maestros {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(255, 171, 0, 0.16);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 0.88rem;
+
+  ion-icon {
+    font-size: 26px;
+    color: #b26a00;
+    flex: none;
+  }
+
+  .texto {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    span {
+      color: var(--ion-color-medium-shade);
+    }
+  }
+}
+
+.punto-maestros {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ion-color-danger);
+  box-shadow: 0 0 0 2px var(--ion-background-color, #fff);
+}

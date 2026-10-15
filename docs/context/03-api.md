@@ -23,6 +23,7 @@ servidor que ningún equipo les pega.
 | `GET /v4/hora` | hora del servidor. **No carga la base**: sirve para "Probar conexión" y para el offset del reloj |
 | `GET /v4/bootstrap` | configuración de `config/v4.php` (ventanas, días retroactivos, `cosecha_subtarea_ids`) |
 | `GET /v4/catalogos` | `version`, fincas, lotes, módulos, cultivos, tareas, subtareas, ulabores y personal activo (tipos casteados) |
+| `GET /v4/catalogos_version` | solo `version` (md5 de lo que entrega `/v4/catalogos`). La app la compara al abrir y muestra "Hay modificaciones en los maestros" |
 | `GET /v4/am_abiertos?fecha=YYYY-MM-DD[&finca_id=N][&modulo=pm\|cosecha\|todos]` | tareas AM sin cierre, una fila por persona. `fecha` obligatoria; `todos` = sin filtrar por pantalla (edición de AM) |
 | `GET /v4/postcosecha_pendientes[?desde=…]` | cosechas disponibles para armar una partida |
 | `GET /v4/postcosecha_abiertas` | partidas abiertas con sus etapas |

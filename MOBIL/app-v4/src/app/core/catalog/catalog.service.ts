@@ -26,6 +26,27 @@ export class CatalogService {
   /** true cuando hay al menos una finca local (proxy de "hay catálogos"). */
   readonly disponibles = signal(false);
   readonly actualizando = signal(false);
+  /** El servidor tiene maestros distintos de los descargados aqui. */
+  readonly hayModificaciones = signal(false);
+
+  /**
+   * Compara la version del servidor con la de la ultima descarga. Se llama al
+   * abrir la app, como la revision de version. Sin red o sin catalogos
+   * descargados no avisa: para lo segundo ya esta el aviso de catalogos.
+   */
+  async revisarModificaciones(): Promise<void> {
+    try {
+      const guardada = await this.config.get(KV.CATALOGOS_VERSION);
+      if (!guardada) {
+        this.hayModificaciones.set(false);
+        return;
+      }
+      const r = await this.api.catalogosVersion();
+      this.hayModificaciones.set(!!r.version && r.version !== guardada);
+    } catch {
+      // Sin servidor no se sabe; se vuelve a mirar al abrir la app.
+    }
+  }
 
   async verificarDisponibles(): Promise<boolean> {
     const db = await this.database.abrir();
@@ -55,6 +76,7 @@ export class CatalogService {
       // es lo normal, no un error.
       const guardada = await this.config.get(KV.CATALOGOS_VERSION);
       if (guardada === data.version && (await this.verificarDisponibles())) {
+        this.hayModificaciones.set(false);
         return { version: data.version, totales: this.totalesDe(data), sinCambios: true };
       }
 
@@ -113,6 +135,7 @@ export class CatalogService {
 
       const ahora = new Date().toISOString();
       await this.config.set(KV.CATALOGOS_VERSION, data.version);
+      this.hayModificaciones.set(false);
       await this.config.set(KV.CATALOGOS_UPDATED_AT, ahora);
       await this.database.persistir();
       await this.verificarDisponibles();

@@ -427,6 +427,39 @@ class V4 extends RestController
     // -----------------------------------------------------------------
     public function catalogos_get()
     {
+        $datos = $this->catalogos_datos();
+        $this->response(array_merge(
+            array('version' => $this->catalogos_hash($datos)),
+            $datos
+        ), 200);
+    }
+
+    // -----------------------------------------------------------------
+    // GET /v4/catalogos_version — solo la version, para el aviso "Hay
+    // modificaciones" del menu. Endpoint propio y no un campo de
+    // /v4/version: ese tiene que contestar aunque la base este caida.
+    // -----------------------------------------------------------------
+    public function catalogos_version_get()
+    {
+        $db = $this->requireDb();
+        $debug_previo = $db->db_debug;
+        $db->db_debug = FALSE;
+        try {
+            $version = $this->catalogos_version();
+        } catch (Throwable $e) {
+            $version = NULL;
+        }
+        $db->db_debug = $debug_previo;
+        if ($version === NULL) {
+            $this->response(array('error' => 'No se pudo consultar'), 500);
+            return;
+        }
+        $this->response(array('version' => $version), 200);
+    }
+
+    /** Los ocho maestros tal cual los recibe la app. */
+    private function catalogos_datos()
+    {
         // OJO (verificado 2026-08-28 contra el schema real): la convención de
         // `estado` está MEZCLADA en los catálogos — z_cultivo/z_modulo/z_lote
         // usan '1', pero z_tarea y z_subtarea usan 'A'. Con estado='1' parejo
@@ -487,8 +520,7 @@ class V4 extends RestController
             ->get('z_personal')->result();
         $personal = $this->castRows($personal, array('id' => 'int', 'id_finca' => 'int', 'rol' => 'int'));
 
-        $this->response(array(
-            'version'   => $this->catalogos_version(),
+        return array(
             'fincas'    => $fincas,
             'lotes'     => $lotes,
             'modulos'   => $modulos,
@@ -497,7 +529,7 @@ class V4 extends RestController
             'subtareas' => $subtareas,
             'ulabores'  => $ulabores,
             'personal'  => $personal,
-        ), 200);
+        );
     }
 
     // -----------------------------------------------------------------
@@ -2296,15 +2328,19 @@ class V4 extends RestController
     // -----------------------------------------------------------------
 
     /**
-     * Versión de catálogos: hash de CHECKSUM TABLE de los ocho maestros.
-     * Cambia si cambia cualquier fila; no exige columnas updated_at.
+     * Versión de catálogos: md5 de lo que /v4/catalogos entrega. Hasta 0.1.55
+     * era un CHECKSUM TABLE de las ocho tablas, que cambiaba con columnas y
+     * filas que la app no recibe (personal dado de baja, la otra hacienda) y
+     * habria dado avisos de maestros falsos.
      */
     private function catalogos_version()
     {
-        $rows = $this->requireDb()->query(
-            'CHECKSUM TABLE z_finca, z_lote, z_modulo, z_cultivo, z_tarea, z_subtarea, z_ulabor, z_personal'
-        )->result_array();
-        return md5(json_encode($rows));
+        return $this->catalogos_hash($this->catalogos_datos());
+    }
+
+    private function catalogos_hash($datos)
+    {
+        return md5(json_encode($datos));
     }
 
     /**

@@ -3,5 +3,5 @@
  * y con versionCode/versionName de android/app/build.gradle: en el telefono
  * manda el build.gradle, esto es lo que ve el navegador.
  */
-export const APP_VERSION = '0.1.55';
-export const APP_VERSION_CODE = 6;
+export const APP_VERSION = '0.1.60';
+export const APP_VERSION_CODE = 7;

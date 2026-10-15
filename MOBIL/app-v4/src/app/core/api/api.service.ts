@@ -200,6 +200,11 @@ export class ApiService {
     return this.get<CatalogosResponse>('catalogos');
   }
 
+  /** Solo la version de los maestros: alimenta el aviso "Hay modificaciones". */
+  catalogosVersion(): Promise<{ version: string }> {
+    return this.get<{ version: string }>('catalogos_version');
+  }
+
   /**
    * Asignaciones AM sin cerrar de esa fecha. `fecha` es obligatoria del lado
    * del servidor: sin ella la consulta barreria la tabla entera.
