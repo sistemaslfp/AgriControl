@@ -24,6 +24,8 @@ export const KV = {
   // sincronización sin que el usuario entienda por qué. JSON parcial: sólo los
   // módulos que alguien tocó.
   RETRO_OVERRIDE: 'retroactividad_override',
+  // Cuando se bajaron por ultima vez los dias de cosecha sin partida (v0.1.65).
+  PC_PENDIENTES_AT: 'pc_pendientes_at',
 } as const;
 
 /**

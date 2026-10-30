@@ -49,7 +49,7 @@ const MOTIVOS_SIN_CORRECCION = [
   /ya fue cerrada/i,
   /se cierra desde la pantalla de cosecha/i,
   /no se paga por peso/i,
-  /ya no existe: volve a traer/i,
+  /ya no existe: (volve|vuelve) a traer/i,
 ];
 
 /**
@@ -577,7 +577,11 @@ export class RegistrosPage implements OnInit {
       } else if (m && 'lotCode' in m) {
         // Postcosecha: la tarjeta es la lectura humana de la partida, no del
         // lote agricola -- una partida junta cosechas de varios lotes.
-        loteTexto = m.lotCode ? `Partida ${m.lotCode}` : 'Pendiente de número';
+        loteTexto = m.lotCode
+          ? `Partida ${m.lotCode}`
+          : m.lotCodeProvisional
+            ? `Partida ${m.lotCodeProvisional} (provisional)`
+            : 'Pendiente de número';
       } else {
         loteTexto =
           [

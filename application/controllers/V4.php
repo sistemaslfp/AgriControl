@@ -181,7 +181,8 @@ class V4 extends RestController
         try {
             $db->select('DATE(am.fecha_proceso) AS fecha, COUNT(*) AS cosechas,
                          SUM(c.total_peso) AS peso, SUM(c.total_sacos) AS sacos,
-                         GROUP_CONCAT(c.id ORDER BY c.id) AS ids', FALSE)
+                         GROUP_CONCAT(c.id ORDER BY c.id) AS ids,
+                         GROUP_CONCAT(c.guid ORDER BY c.id) AS guids', FALSE)
                ->from('lfp_cosecha c')
                ->join('lfp_am am', 'am.id = c.lfp_am_id')
                // Una cosecha entra en una sola partida: lo que ya se consumio
@@ -205,14 +206,35 @@ class V4 extends RestController
             return;
         }
 
+        // Ultimo consecutivo de partida usado por dia de cosecha (v0.1.65): con
+        // esto el telefono propone un numero provisional sin red. El definitivo
+        // lo sigue dando pc_lot_code() al llegar, en orden de llegada.
+        $seq = array();
+        try {
+            $sq = $db->get('pc_lot_code_seq');
+            if ($sq !== FALSE) {
+                foreach ($sq->result() as $s) {
+                    $seq[(int) $s->julian_day . '-' . (int) $s->year_2d] = (int) $s->last_seq;
+                }
+            }
+        } catch (Throwable $e) {
+            $seq = array();
+        }
+
         $dias = array();
         foreach ($q->result_array() as $f) {
+            $t = strtotime($f['fecha']);
+            $k = ((int) date('z', $t) + 1) . '-' . (int) date('y', $t);
             $dias[] = array(
                 'fecha'       => $f['fecha'],
                 'cosechas'    => (int) $f['cosechas'],
                 'sacos'       => (int) $f['sacos'],
                 'peso'        => (float) $f['peso'],
                 'cosecha_ids' => array_map('intval', explode(',', $f['ids'])),
+                // El guid de cada cosecha: con el el telefono reconoce las que
+                // capturo el mismo y no las cuenta dos veces (v0.1.65).
+                'cosecha_guids' => explode(',', (string) $f['guids']),
+                'seq_usado'   => isset($seq[$k]) ? $seq[$k] : 0,
             );
         }
         $this->response(array('server_time' => date('c'), 'dias' => $dias), 200);
@@ -824,8 +846,36 @@ class V4 extends RestController
 
         $ids = isset($p['cosecha_ids']) && is_array($p['cosecha_ids']) ? $p['cosecha_ids'] : array();
         $ids = array_values(array_unique(array_map('intval', $ids)));
+
+        // Cosechas capturadas en el mismo telefono que todavia no tenian id de
+        // servidor cuando se armo la partida sin red (v0.1.65): llegan por su
+        // guid, que es lfp_cosecha.guid. Si alguna todavia no llego, la
+        // partida queda PENDIENTE (guid omitido) y la cola la reintenta.
+        $guids = isset($p['cosecha_guids']) && is_array($p['cosecha_guids']) ? $p['cosecha_guids'] : array();
+        $guids_ok = array();
+        foreach ($guids as $g) {
+            if (!is_string($g) || !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', trim($g))) {
+                return $this->sync_rechazo($guid, 'cosecha_guids debe ser una lista de guids de cosecha');
+            }
+            $guids_ok[] = strtolower(trim($g));
+        }
+        $guids_ok = array_values(array_unique($guids_ok));
+        if (!empty($guids_ok)) {
+            $qg = $db->select('id')->from('lfp_cosecha')->where_in('guid', $guids_ok)->get();
+            if ($qg === FALSE) {
+                return NULL;
+            }
+            $por_guid = $qg->result();
+            if (count($por_guid) < count($guids_ok)) {
+                return NULL;
+            }
+            foreach ($por_guid as $f) {
+                $ids[] = (int) $f->id;
+            }
+            $ids = array_values(array_unique($ids));
+        }
         if (empty($ids)) {
-            return $this->sync_rechazo($guid, 'la partida no lleva ninguna cosecha: elegi al menos un dia');
+            return $this->sync_rechazo($guid, 'la partida no lleva ninguna cosecha: elige al menos un dia');
         }
 
         // Una consulta contesta las tres preguntas: que existe, de que dia es y
@@ -838,13 +888,13 @@ class V4 extends RestController
         }
         $filas = $q->result();
         if (count($filas) !== count($ids)) {
-            return $this->sync_rechazo($guid, 'alguna de las cosechas elegidas ya no existe: volve a traer los dias pendientes');
+            return $this->sync_rechazo($guid, 'alguna de las cosechas elegidas ya no existe: vuelve a traer los dias pendientes');
         }
 
         $tomada = $db->select('cosecha_id')->from('pc_proceso_cosecha')->where_in('cosecha_id', $ids)->limit(1)->get();
         if ($tomada !== FALSE && $tomada->row()) {
             return $this->sync_rechazo($guid,
-                'una de las cosechas elegidas ya entro en otra partida: volve a traer los dias pendientes');
+                'una de las cosechas elegidas ya entro en otra partida: vuelve a traer los dias pendientes');
         }
 
         $peso_lote = 0.0;

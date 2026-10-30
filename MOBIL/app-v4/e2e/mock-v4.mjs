@@ -25,6 +25,9 @@ let lotes = [];
 let amRecibidos = new Map();   // am_guid -> {payload, personas:[ids]}
 let cerradas = new Set();      // `${am_guid}|${personal_id}`
 let ediciones = new Map();     // guid de am_edicion -> id del AM (idempotencia)
+// Cosechas recibidas por sync, por guid: una partida armada sin red las manda
+// en `cosecha_guids` (v0.1.65). No se resetea con el modo, como `partidas`.
+let cosechasRecibidas = new Map(); // guid -> { fecha, peso }
 // Postcosecha: las partidas creadas por sync y los dias de cosecha que quedan.
 // El lot_code lo inventa el mock igual que el servidor: dddnnaa.
 let partidas = new Map();      // guid -> { id, lot_code, payload, etapas, calidades }
@@ -189,6 +192,11 @@ const server = http.createServer((req, res) => {
                { id: 400, nombre: 'PACARI PEREZ ANA', id_finca: 2, rol: 13, rol_app: '1' },
                { id: 27, nombre: 'MENDOZA CARLOS RUBEN', id_finca: 2, rol: 8, rol_app: '2' }] });
 
+  // 'pc_caido': sin red para postcosecha (v0.1.65), el resto responde.
+  if (modo === 'pc_caido' && (req.url.startsWith('/v4/postcosecha_') || req.url === '/v4/sync')) {
+    return json(503, { error: 'sin red' });
+  }
+
   if (req.url.startsWith('/v4/postcosecha_pendientes')) {
     const tomadas = new Set([...partidas.values()].flatMap((p) => p.payload.cosecha_ids ?? []));
     // `desde` recorta la ventana igual que V4.php: la pantalla pide por
@@ -198,7 +206,9 @@ const server = http.createServer((req, res) => {
       server_time: new Date().toISOString(),
       dias: diasPendientes
         .filter((d) => !desde || d.fecha >= desde)
-        .map((d) => ({ ...d, cosecha_ids: d.cosecha_ids.filter((i) => !tomadas.has(i)) }))
+        .map((d) => ({ ...d, cosecha_ids: d.cosecha_ids.filter((i) => !tomadas.has(i)),
+          // Ultimo consecutivo usado ese dia, como pc_lot_code_seq.
+          seq_usado: [...partidas.values()].filter((x) => x.fecha_cosecha === d.fecha).length }))
         .filter((d) => d.cosecha_ids.length > 0),
     });
   }
@@ -219,7 +229,7 @@ const server = http.createServer((req, res) => {
           etapas: p.etapas,
           cal_ferm: p.calFerm,
           cal_secado: p.calSec,
-          cosechas: (p.payload.cosecha_ids ?? []).length,
+          cosechas: (p.payload.cosecha_ids ?? []).length + (p.payload.cosecha_guids ?? []).length,
         })),
     });
   }
@@ -289,6 +299,12 @@ const server = http.createServer((req, res) => {
             continue;
           }
           cerradas.add(k);
+          if (r.tipo === 'cosecha') {
+            cosechasRecibidas.set(r.guid, {
+              fecha: String(r.payload.hora_cierre ?? '').slice(0, 10),
+              peso: (r.payload.sacos ?? []).reduce((a, s) => a + Number(s.libras ?? 0), 0),
+            });
+          }
           // El id que vuelve es SIEMPRE el del AM, tambien en cosecha.
           rs.push({ guid: r.guid, status: 'created', id: am.id });
           continue;
@@ -320,7 +336,20 @@ const server = http.createServer((req, res) => {
         }
         if (r.tipo === 'pc_proceso') {
           const p = r.payload ?? {};
-          const dia = diasPendientes.find((d) => (p.cosecha_ids ?? []).some((i) => d.cosecha_ids.includes(i)));
+          // Mismas reglas que sync_pc_proceso() de V4.php: una cosecha que ya
+          // entro en otra partida rechaza; una por guid que no llego, espera.
+          const tomadas = new Set([...partidas.values()].flatMap((x) => x.payload.cosecha_ids ?? []));
+          if ((p.cosecha_ids ?? []).some((i) => tomadas.has(i))) {
+            rs.push({ guid: r.guid, status: 'rejected',
+                      reason: 'una de las cosechas elegidas ya entro en otra partida: vuelve a traer los dias pendientes' });
+            continue;
+          }
+          const propias = (p.cosecha_guids ?? []).map((g) => cosechasRecibidas.get(g));
+          if (propias.some((x) => !x)) continue;
+          const delServidor = diasPendientes.find((d) => (p.cosecha_ids ?? []).some((i) => d.cosecha_ids.includes(i)));
+          const fechas = [delServidor?.fecha, ...propias.map((x) => x.fecha)].filter((x) => !!x).sort();
+          const dia = { fecha: fechas[0],
+            peso: (delServidor?.peso ?? 0) + propias.reduce((a, x) => a + x.peso, 0) };
           const id = ++contador;
           // El consecutivo por dia, como pc_lot_code_seq.
           const ddd = String(Math.floor((new Date(dia.fecha) - new Date(dia.fecha.slice(0, 4) + '-01-01')) / 86400000) + 1).padStart(3, '0');

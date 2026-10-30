@@ -34,6 +34,7 @@ import { ActualizacionService } from '../../core/actualizacion/actualizacion.ser
 import { AppConfigService } from '../../core/config/app-config.service';
 import { BootstrapService } from '../../core/bootstrap/bootstrap.service';
 import { CatalogService } from '../../core/catalog/catalog.service';
+import { PostcosechaService } from '../../core/captura/postcosecha.service';
 import { SyncQueueService } from '../../core/sync/sync-queue.service';
 
 /**
@@ -73,6 +74,7 @@ interface CeldaMenu {
 })
 export class MenuPage implements OnInit {
   readonly actualizacion = inject(ActualizacionService);
+  private readonly postcosecha = inject(PostcosechaService);
 
   readonly sync = inject(SyncQueueService);
   readonly catalogos = inject(CatalogService);
@@ -133,6 +135,11 @@ export class MenuPage implements OnInit {
     await this.sync.refrescarConteo();
     void this.actualizacion.verificar();
     void this.catalogos.revisarModificaciones();
+    // Dias de cosecha sin partida: se guardan para poder abrir una
+    // postcosecha sin red (v0.1.65). Sin servidor queda la lista anterior.
+    if (this.config.baseUrl()) {
+      void this.postcosecha.refrescarPendientes();
+    }
   }
 
   async onCelda(celda: CeldaMenu): Promise<void> {
@@ -176,6 +183,7 @@ export class MenuPage implements OnInit {
         /* se conservan los valores anteriores */
       }
       const r = await this.catalogos.actualizar();
+      await this.postcosecha.refrescarPendientes();
       const t = r.totales;
       await this.aviso(
         `Maestros actualizados: ${t['fincas']} fincas, ${t['lotes']} lotes, ` +

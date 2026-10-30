@@ -52,6 +52,8 @@ export interface RegistroMeta {
   fincaId?: number | null;
   /** Partida de postcosecha. `null` hasta que el ACK de pc_proceso la trae. */
   lotCode?: string | null;
+  /** Numero calculado en el equipo hasta que llega el definitivo (v0.1.65). */
+  lotCodeProvisional?: string | null;
   /** Etapa de postcosecha (pc_etapa / pc_calidad_sec). */
   etapa?: string;
   /** AM editado: estado vigente que la tarjeta y la lista de abiertas muestran. */

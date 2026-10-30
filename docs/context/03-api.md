@@ -25,7 +25,7 @@ servidor que ningún equipo les pega.
 | `GET /v4/catalogos` | `version`, fincas, lotes, módulos, cultivos, tareas, subtareas, ulabores y personal activo (tipos casteados) |
 | `GET /v4/catalogos_version` | solo `version` (md5 de lo que entrega `/v4/catalogos`). La app la compara al abrir y muestra "Hay modificaciones en los maestros" |
 | `GET /v4/am_abiertos?fecha=YYYY-MM-DD[&finca_id=N][&modulo=pm\|cosecha\|todos]` | tareas AM sin cierre, una fila por persona. `fecha` obligatoria; `todos` = sin filtrar por pantalla (edición de AM) |
-| `GET /v4/postcosecha_pendientes[?desde=…]` | cosechas disponibles para armar una partida |
+| `GET /v4/postcosecha_pendientes[?desde=…]` | cosechas disponibles para armar una partida. Cada día trae `seq_usado` (último consecutivo de partida) y `cosecha_guids`: la app lo guarda con Actualizar Maestros y al abrir, y sin red propone un número provisional; el definitivo lo da el servidor en orden de llegada |
 | `GET /v4/postcosecha_abiertas` | partidas abiertas con sus etapas |
 | `POST /v4/sync` | cola de la app: lote de hasta **200** registros |
 
@@ -60,6 +60,9 @@ Reglas de negocio que valida el servidor:
   anterior) o `anular` (cierra la fila con `cierre_origen = 'anulada'` y libera
   a la persona). Idempotente por `lfp_am_edicion.guid`. La app la manda antes
   que `am` y que el resto.
+- `pc_proceso` acepta `cosecha_guids` además de `cosecha_ids`: cosechas
+  capturadas en el mismo teléfono sin red. Si alguna todavía no llegó, la
+  partida se omite (PENDIENTE) hasta que llegue.
 - `am` sin personas → `rejected`. Una persona con otro AM sin cerrar ese día
   → `rejected` (se excluye el propio guid para no romper el reintento).
 - Lote ∈ finca, módulo ∈ lote, personal con `eregistro = 'A'`, catálogos con

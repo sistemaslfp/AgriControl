@@ -60,6 +60,12 @@ Siete suites. Verifican promesas que no se pueden comprobar leyendo el código.
 - **`maestros.spec.mjs`** — aviso de maestros (v0.1.60): banner y punto en
   Actualizar Maestros cuando `GET /v4/catalogos_version` difiere de la última
   descarga, que se quitan al actualizar y no avisan sin servidor.
+
+- **`postcosecha-offline.spec.mjs`** — postcosecha sin red (v0.1.65): días de
+  cosecha guardados con Actualizar Maestros, número provisional `dddnnaa`, el
+  definitivo en orden de llegada (si otro equipo tomó el 01, a este le toca el
+  02), el número visible sin red y los días ya usados en el equipo fuera de la
+  lista.
   17 comprobaciones.
 
   **La comprobación 12 es la que vale**: "Actualizar Maestros" pisa
@@ -107,9 +113,10 @@ node e2e/retroactivo.spec.mjs
 node e2e/actualizacion.spec.mjs
 node e2e/am-edicion.spec.mjs
 node e2e/maestros.spec.mjs
+node e2e/postcosecha-offline.spec.mjs
 ```
 
-**Las DIEZ se corren juntas**: **tres veces** un cambio dejó suites rojas
+**Las ONCE se corren juntas**: **tres veces** un cambio dejó suites rojas
 porque sólo se corrió la que parecía afectada. La tercera (2026-09-11 a
 2026-09-14) duró tres días y no era un texto: la app guardaba los registros y
 **no los enviaba sola, sin avisar**. Ver `MOBIL/PROMPT-CONTINUAR.md`.

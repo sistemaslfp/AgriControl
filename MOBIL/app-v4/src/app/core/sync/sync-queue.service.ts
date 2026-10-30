@@ -400,6 +400,7 @@ export class SyncQueueService {
     let confirmados = 0;
     let rechazados = 0;
     let sinRespuesta = 0;
+    const guidsRechazados: string[] = [];
 
     for (const guid of guidsEnviados) {
       const r = porGuid.get(guid);
@@ -421,6 +422,11 @@ export class SyncQueueService {
           }
           meta['lotCode'] = r.lot_code;
           metaJson = JSON.stringify(meta);
+          // Tambien en el espejo local: es lo que la lista muestra sin red.
+          await db.run(`UPDATE pc_proceso_local SET lot_code = ? WHERE guid = ?;`, [
+            r.lot_code,
+            guid,
+          ]);
         }
         await db.run(
           `UPDATE sync_queue
@@ -441,6 +447,7 @@ export class SyncQueueService {
         );
         await this.revertirEdicion(guid);
         await this.auditar('RECHAZADO', guid, r.reason ?? null);
+        guidsRechazados.push(guid);
         rechazados++;
       } else {
         // El guid no vino en results: ese registro NO tiene ACK.
@@ -448,6 +455,10 @@ export class SyncQueueService {
         sinRespuesta++;
       }
     }
+
+    // Va DESPUES del bucle: un hijo del mismo lote que vino omitido ya quedo
+    // en PENDIENTE y esto lo corrige.
+    await this.rechazarDependientes(guidsRechazados, ahora);
 
     await this.auditar(
       'LOTE_PROCESADO',
@@ -466,6 +477,57 @@ export class SyncQueueService {
     // Si todos los enviados quedaron sin respuesta, no tiene sentido
     // encadenar otro lote: sería un bucle contra un servidor que ignora.
     return confirmados + rechazados > 0 && sinRespuesta === 0;
+  }
+
+  /**
+   * Lo que depende de un registro rechazado no va a llegar nunca: el servidor
+   * lo omite (PENDIENTE) para siempre porque espera algo que no existira
+   * (v0.1.65). Se rechaza aqui, con un motivo que dice de quien depende:
+   *  - una partida que lleva una cosecha rechazada (por su guid);
+   *  - las etapas, analisis y peso final de una partida rechazada.
+   * Encadena: la cosecha rechazada arrastra a la partida y esta a sus hijos.
+   */
+  private async rechazarDependientes(rechazados: string[], ahora: string): Promise<void> {
+    const db = await this.database.abrir();
+    const pendientes = [...rechazados];
+    const vistos = new Set<string>();
+    while (pendientes.length > 0) {
+      const guid = pendientes.shift() as string;
+      if (vistos.has(guid)) continue;
+      vistos.add(guid);
+      const q = await db.query(`SELECT tipo FROM sync_queue WHERE guid = ? LIMIT 1;`, [guid]);
+      const tipo = String(((q.values ?? [])[0] as Record<string, unknown> | undefined)?.['tipo'] ?? '');
+      let motivo: string;
+      let patron: string;
+      let tipos: string[];
+      if (tipo === 'cosecha') {
+        motivo = 'una cosecha de esta partida fue rechazada: descarta la partida y ármala de nuevo';
+        patron = `%"cosecha_guids":%"${guid}"%`;
+        tipos = ['pc_proceso'];
+      } else if (tipo === 'pc_proceso') {
+        motivo = 'la partida de este registro fue rechazada: descártalo';
+        patron = `%"proceso_guid":"${guid}"%`;
+        tipos = ['pc_etapa', 'pc_calidad_ferm', 'pc_calidad_sec', 'pc_resultado'];
+      } else {
+        continue;
+      }
+      const marcas = tipos.map(() => '?').join(',');
+      const h = await db.query(
+        `SELECT guid FROM sync_queue
+          WHERE estado = 'PENDIENTE' AND tipo IN (${marcas}) AND payload LIKE ?;`,
+        [...tipos, patron],
+      );
+      for (const f of (h.values ?? []) as Record<string, unknown>[]) {
+        const hijo = String(f['guid']);
+        await db.run(
+          `UPDATE sync_queue SET estado = 'RECHAZADO', motivo_rechazo = ?, acked_at = ?
+            WHERE guid = ? AND estado = 'PENDIENTE';`,
+          [motivo, ahora, hijo],
+        );
+        await this.auditar('RECHAZADO', hijo, `${motivo} (por ${guid})`);
+        pendientes.push(hijo);
+      }
+    }
   }
 
   private async loteFallido(guids: string[], error: string, motivo: string): Promise<void> {

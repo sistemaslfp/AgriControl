@@ -80,8 +80,10 @@ export interface CalSec {
 /** Un registro de postcosecha en pantalla, del servidor o del espejo local. */
 export interface Registro {
   guid: string;
-  /** null mientras el servidor no haya contestado: se muestra "pendiente". */
+  /** null mientras el servidor no haya contestado. */
   lotCode: string | null;
+  /** Calculado en este equipo al abrir la partida; vale hasta que llega el definitivo. */
+  lotCodeProvisional: string | null;
   fechaCosecha: string;
   fechaInicio: string;
   supervisor: string | null;
@@ -190,6 +192,15 @@ const SIN_HUMEDAD: FormHumedad = { h1: null, h2: null, h3: null, granos: null, v
 export class PostcosechaPage implements OnInit {
   /** Ventana por defecto de los dias de cosecha pendientes (Kevin, 2026-09-21). */
   static readonly VENTANA_PENDIENTES_DIAS = 30;
+
+  /**
+   * Id de un dia en el selector: la fecha como numero (20260917). Antes era el
+   * primer cosecha_id, pero un dia armado solo con cosechas de este equipo que
+   * todavia no llegaron al servidor no tiene ninguno (v0.1.65).
+   */
+  static idDia(fecha: string): number {
+    return Number(fecha.replace(/-/g, ''));
+  }
   private readonly catalogo = inject(CatalogQueryService);
   private readonly fechas = inject(FechaService);
   private readonly bootstrap = inject(BootstrapService);
@@ -295,6 +306,14 @@ export class PostcosechaPage implements OnInit {
       .flatMap((d) => d.cosecha_ids);
   });
 
+  /** Las cosechas propias sin id de servidor todavia, por su guid. */
+  readonly guidsElegidos = computed(() => {
+    const elegidos = new Set(this.diasElegidos());
+    return this.dias()
+      .filter((d) => elegidos.has(d.fecha))
+      .flatMap((d) => (d.cosecha_guids ?? []).slice(d.cosecha_ids.length));
+  });
+
   readonly pesoBabaNuevo = computed(() => {
     const m = this.pesoMallas() ?? 0;
     return Math.round((this.pesoElegido() - m) * 100) / 100;
@@ -381,7 +400,8 @@ export class PostcosechaPage implements OnInit {
       }
       mapa.set(l.guid, {
         guid: l.guid,
-        lotCode: null,
+        lotCode: l.lotCode ?? null,
+        lotCodeProvisional: l.lotCodeProvisional ?? null,
         fechaCosecha: l.fechaCosecha,
         fechaInicio: l.fechaInicio,
         supervisor: l.supervisor,
@@ -460,6 +480,7 @@ export class PostcosechaPage implements OnInit {
     return {
       guid: p.guid,
       lotCode: p.lot_code,
+      lotCodeProvisional: previo?.lotCodeProvisional ?? null,
       fechaCosecha: p.fecha_cosecha,
       fechaInicio: p.fecha_inicio,
       supervisor: p.supervisor,
@@ -535,31 +556,51 @@ export class PostcosechaPage implements OnInit {
     }
   }
 
+  /** Cuando se bajo la lista que se esta mostrando, si no vino del servidor recien. */
+  readonly diasDesdeCache = signal<string | null>(null);
+
+  /**
+   * Los dias se piden enteros al servidor y se guardan (v0.1.65); la ventana
+   * de 30 dias se aplica aqui. Sin red se usa la ultima lista guardada --la
+   * que se baja al abrir la app y con Actualizar Maestros-- y se avisa de
+   * cuando es. En los dos casos se descuentan las cosechas que ya tomo una
+   * partida de este equipo que el servidor todavia no conoce.
+   */
   async cargarDias(): Promise<void> {
     this.cargandoDias.set(true);
     this.errorDias.set(null);
+    this.diasDesdeCache.set(null);
     this.dias.set([]);
-    if (!this.config.baseUrl()) {
-      this.errorDias.set('Configura el servidor: los días de cosecha vienen de allí.');
+    const enLinea = this.config.baseUrl() ? await this.local.refrescarPendientes() : false;
+    const guardados = await this.local.pendientesGuardados();
+    if (!enLinea && guardados.descargadoAt === null) {
+      this.errorDias.set(
+        'Sin conexión y sin días de cosecha guardados: abre la app o toca Actualizar Maestros con red una vez.',
+      );
       this.cargandoDias.set(false);
       return;
     }
-    try {
-      const r = await this.api.postcosechaPendientes(this.desdeDePendientes());
-      this.dias.set(r.dias);
-      if (r.dias.length === 0) {
-        this.errorDias.set(
-          this.todoPendiente()
-            ? 'No hay cosechas pendientes de procesar.'
-            : `No hay cosechas pendientes de los últimos ${PostcosechaPage.VENTANA_PENDIENTES_DIAS}` +
-              ' días. Marca "Ver todo lo pendiente" si esperabas alguna más antigua.',
-        );
-      }
-    } catch {
-      // A diferencia del resto de la app, esta lista NO se puede resolver
-      // offline: el servidor es el unico que sabe que cosechas ya entraron en
-      // otro registro, y elegir a ciegas termina en un rechazo.
-      this.errorDias.set('Sin respuesta del servidor: no se pueden traer los días de cosecha.');
+    if (!enLinea && guardados.descargadoAt) {
+      const d = new Date(guardados.descargadoAt);
+      const p = (n: number) => String(n).padStart(2, '0');
+      this.diasDesdeCache.set(
+        `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`,
+      );
+    }
+    const desde = this.desdeDePendientes();
+    const enVentana = guardados.dias.filter((d) => !desde || d.fecha >= desde);
+    const conPropias = await this.local.conLasDeEsteEquipo(enVentana, guardados.descargadoAt);
+    const dias = await this.local.sinLasUsadasAqui(
+      conPropias.filter((d) => !desde || d.fecha >= desde),
+    );
+    this.dias.set(dias);
+    if (dias.length === 0) {
+      this.errorDias.set(
+        this.todoPendiente()
+          ? 'No hay cosechas pendientes de procesar.'
+          : `No hay cosechas pendientes de los últimos ${PostcosechaPage.VENTANA_PENDIENTES_DIAS}` +
+            ' días. Marca "Ver todo lo pendiente" si esperabas alguna más antigua.',
+      );
     }
     this.cargandoDias.set(false);
   }
@@ -574,7 +615,7 @@ export class PostcosechaPage implements OnInit {
     this.selectorTitulo.set('Días de cosecha');
     this.selectorOpciones.set(
       this.dias().map((d) => ({
-        id: d.cosecha_ids[0],
+        id: PostcosechaPage.idDia(d.fecha),
         nombre: d.fecha,
         detalle: `${d.peso} lb · ${d.sacos} saco(s) en ${d.cosechas} registro(s)`,
       })),
@@ -588,13 +629,13 @@ export class PostcosechaPage implements OnInit {
 
   private idsElegidos(): number[] {
     const elegidos = new Set(this.diasElegidos());
-    return this.dias().filter((d) => elegidos.has(d.fecha)).map((d) => d.cosecha_ids[0]);
+    return this.dias().filter((d) => elegidos.has(d.fecha)).map((d) => PostcosechaPage.idDia(d.fecha));
   }
 
   private aplicarDias(ids: number[]): void {
     const set = new Set(ids);
     this.diasElegidos.set(
-      this.dias().filter((d) => set.has(d.cosecha_ids[0])).map((d) => d.fecha),
+      this.dias().filter((d) => set.has(PostcosechaPage.idDia(d.fecha))).map((d) => d.fecha),
     );
   }
 
@@ -615,8 +656,10 @@ export class PostcosechaPage implements OnInit {
     try {
       const inicio = this.fechas.conOffset(`${this.fechaInicio()}T${this.horaInicio()}:00`);
       const fechaCosecha = [...this.diasElegidos()].sort()[0];
-      // El lot_code todavia no existe: lo asigna el servidor recien con el
-      // ACK (ver aplicarResultados()), asi que meta arranca sin el.
+      // El definitivo lo asigna el servidor con el ACK, en orden de llegada.
+      // Hasta entonces se muestra uno provisional con la misma regla.
+      const seq = this.dias().find((d) => d.fecha === fechaCosecha)?.seq_usado ?? 0;
+      const provisional = await this.local.proponerLotCode(fechaCosecha, seq);
       const guid = await this.cola.enqueue(
         'pc_proceso',
         {
@@ -624,13 +667,14 @@ export class PostcosechaPage implements OnInit {
           fecha_inicio: inicio,
           peso_mallas: this.pesoMallas(),
           cosecha_ids: this.cosechasElegidas(),
+          ...(this.guidsElegidos().length > 0 ? { cosecha_guids: this.guidsElegidos() } : {}),
           comentario: this.comentario().trim(),
           justificacion_retro: justificacionParaEnviar(
             this.retroactivo(),
             this.justificacion(),
           ),
         },
-        { lotCode: null },
+        { lotCode: null, lotCodeProvisional: provisional },
       );
       await this.local.registrarProceso({
         guid,
@@ -640,13 +684,17 @@ export class PostcosechaPage implements OnInit {
         supervisor: this.supervisor()!.nombre,
         pesoLote: this.pesoElegido(),
         pesoMallas: this.pesoMallas() as number,
-        cosechas: this.cosechasElegidas().length,
+        cosechas: this.cosechasElegidas().length + this.guidsElegidos().length,
         cerrada: false,
+        lotCode: null,
+        lotCodeProvisional: provisional,
+        cosechaIds: this.cosechasElegidas(),
+        cosechaGuids: this.guidsElegidos(),
       });
 
       await this.aviso(
-        'Partida abierta en presecado. Registra la etapa cuando termine; ' +
-        'el número llega con el envío.',
+        `Partida ${provisional} (provisional) abierta en presecado. ` +
+          'El número queda definitivo cuando llega al servidor.',
       );
     } finally {
       this.guardando.set(false);
@@ -813,7 +861,7 @@ export class PostcosechaPage implements OnInit {
           fin,
           comentario,
         },
-        { lotCode: r.lotCode, etapa: clave },
+        { lotCode: r.lotCode, lotCodeProvisional: r.lotCodeProvisional, etapa: clave },
       );
       await this.local.registrarEtapa(r.guid, clave, inicio, fin, comentario || null);
       r.etapas.set(clave, { inicio, fin, comentario: comentario || null });
@@ -862,7 +910,7 @@ export class PostcosechaPage implements OnInit {
           fecha_muestra: this.fechas.conOffset(this.fechas.ahoraLocal()),
           ...datos,
         },
-        { lotCode: r.lotCode },
+        { lotCode: r.lotCode, lotCodeProvisional: r.lotCodeProvisional },
       );
       await this.local.registrarCalidad(r.guid, 'fermentado', datos);
       r.calFerm = datos;
@@ -937,7 +985,7 @@ export class PostcosechaPage implements OnInit {
           fecha_muestra: this.fechas.conOffset(this.fechas.ahoraLocal()),
           ...datos,
         },
-        { lotCode: r.lotCode, etapa: clave },
+        { lotCode: r.lotCode, lotCodeProvisional: r.lotCodeProvisional, etapa: clave },
       );
       await this.local.registrarCalidad(r.guid, clave, {
         ...datos,
@@ -976,7 +1024,7 @@ export class PostcosechaPage implements OnInit {
           fecha: this.fechas.conOffset(this.fechas.ahoraLocal()),
           peso_final: this.pesoFinal(),
         },
-        { lotCode: r.lotCode },
+        { lotCode: r.lotCode, lotCodeProvisional: r.lotCodeProvisional },
       );
       await this.local.cerrarProceso(r.guid);
       await this.aviso(`Registro cerrado con ${this.pesoFinal()} lb.`);

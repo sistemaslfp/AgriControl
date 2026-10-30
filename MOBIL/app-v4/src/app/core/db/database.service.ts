@@ -169,6 +169,18 @@ export class DatabaseService {
        created_at   TEXT NOT NULL,
        PRIMARY KEY (proceso_guid, etapa)
      );`,
+    // Dias de cosecha sin partida, como los dio el servidor la ultima vez
+    // (v0.1.65): permiten abrir una postcosecha sin red. `seq_usado` es el
+    // ultimo consecutivo de partida de ese dia, para el numero provisional.
+    `CREATE TABLE IF NOT EXISTS cat_cosecha_pendiente (
+       fecha       TEXT PRIMARY KEY,
+       cosechas    INTEGER NOT NULL,
+       sacos       INTEGER NOT NULL,
+       peso        REAL NOT NULL,
+       cosecha_ids TEXT NOT NULL,
+       seq_usado   INTEGER NOT NULL DEFAULT 0,
+       cosecha_guids TEXT
+     );`,
   ];
 
   /** Abre (una sola vez) la conexión y aplica el esquema. */
@@ -231,6 +243,12 @@ export class DatabaseService {
       'ALTER TABLE pc_etapa_local ADD COLUMN comentario TEXT;',
       'ALTER TABLE pc_calidad_local ADD COLUMN datos TEXT;',
       'ALTER TABLE sync_queue ADD COLUMN meta TEXT;',
+      // v0.1.65: el numero de partida tambien vive aqui, para verlo sin red.
+      'ALTER TABLE pc_proceso_local ADD COLUMN lot_code TEXT;',
+      'ALTER TABLE pc_proceso_local ADD COLUMN lot_code_provisional TEXT;',
+      'ALTER TABLE pc_proceso_local ADD COLUMN cosecha_ids TEXT;',
+      'ALTER TABLE pc_proceso_local ADD COLUMN cosecha_guids TEXT;',
+      'ALTER TABLE cat_cosecha_pendiente ADD COLUMN cosecha_guids TEXT;',
     ];
     for (const sql of alters) {
       try {

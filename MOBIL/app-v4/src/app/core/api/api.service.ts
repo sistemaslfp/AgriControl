@@ -100,6 +100,13 @@ export interface DiaPendienteApi {
   sacos: number;
   peso: number;
   cosecha_ids: number[];
+  /** Ultimo consecutivo de partida usado ese dia (0 si ninguno). Desde v0.1.65. */
+  seq_usado?: number;
+  /**
+   * Guid de cada cosecha (lfp_cosecha.guid). En la lista armada en el equipo
+   * lleva tambien las cosechas propias que todavia no tienen id de servidor.
+   */
+  cosecha_guids?: string[];
 }
 
 export interface PostcosechaPendientesResponse {
