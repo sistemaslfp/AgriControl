@@ -201,7 +201,43 @@ await t(2000);
 const reg2 = (await p.locator('app-registros ion-content').innerText()).replace(/\n/g, ' ');
 ok('16 la etapa dice por que se rechazo', reg2.includes('la partida de este registro fue rechazada'), reg2.slice(0, 300));
 
-ok('17 sin errores de JavaScript', errs.length === 0, errs.join(' | ').slice(0, 200));
+// 9. El caso reportado: una partida con numero dado ANTES de v0.1.65 lo tenia
+// solo en la cola (meta), no en el espejo, y sin red se perdia.
+await p.goto(`${APP}/postcosecha`, { waitUntil: 'networkidle' });
+await t(2500);
+await p.evaluate(async () => {
+  const db = await window['__lagricontrol'].sync.database.abrir();
+  await db.run(`UPDATE pc_proceso_local SET lot_code = NULL;`, []);
+});
+await modo('pc_caido');
+await p.goto(`${APP}/postcosecha`, { waitUntil: 'networkidle' });
+await t(2500);
+const txt7 = (await lista().allInnerTexts()).join(' | ').replace(/\n/g, ' ');
+ok('17 sin red, el numero de una partida con ACK viejo se recupera de la cola',
+  txt7.includes('2290226') && txt7.includes('2320126') && txt7.includes('2370126'), txt7);
+ok('18 sin red tambien se ve la partida del otro equipo (lista guardada)', txt7.includes('2290126'), txt7);
+
+// 10. Una partida que el servidor ya no tiene (base restaurada): se reenvia.
+await modo('ok');
+await fetch(`${MOCK}/mock/olvidar_partida?lot_code=2320126`);
+await p.goto(`${APP}/postcosecha`, { waitUntil: 'networkidle' });
+await t(3000);
+const huerfana = lista().filter({ hasText: 'No está en el servidor' });
+ok('19 la partida que el servidor no tiene se marca', (await huerfana.count()) === 1,
+  (await lista().allInnerTexts()).join(' | ').replace(/\n/g, ' '));
+await huerfana.first().click();
+await t(1200);
+await p.locator(`${raiz} ion-button.reenviar`).click();
+await t(5000);
+await p.goto(`${APP}/postcosecha`, { waitUntil: 'networkidle' });
+await t(2500);
+const txt8 = (await lista().allInnerTexts()).join(' | ').replace(/\n/g, ' ');
+ok('20 reenviada, recibe su numero y deja de estar marcada',
+  txt8.includes('2320126') && !txt8.includes('No está en el servidor'), txt8);
+const c3 = await conteo();
+ok('21 nada quedo pendiente tras el reenvio', c3.pendientes === 0, JSON.stringify(c3));
+
+ok('22 sin errores de JavaScript', errs.length === 0, errs.join(' | ').slice(0, 200));
 await browser.close();
 console.log(fallos === 0 ? '\nTODO OK' : `\n${fallos} FALLO(S)`);
 process.exit(fallos === 0 ? 0 : 1);

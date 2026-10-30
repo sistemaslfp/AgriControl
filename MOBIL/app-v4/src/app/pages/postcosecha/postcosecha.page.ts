@@ -84,6 +84,13 @@ export interface Registro {
   lotCode: string | null;
   /** Calculado en este equipo al abrir la partida; vale hasta que llega el definitivo. */
   lotCodeProvisional: string | null;
+  /**
+   * Por que no tiene numero todavia (v0.1.65): `pendiente` sin enviar,
+   * `rechazado` por el servidor, `no_llego` (el servidor no la tiene). null
+   * si ya tiene numero o no se sabe.
+   */
+  situacion?: 'pendiente' | 'rechazado' | 'no_llego' | null;
+  motivo?: string | null;
   fechaCosecha: string;
   fechaInicio: string;
   supervisor: string | null;
@@ -369,6 +376,7 @@ export class PostcosechaPage implements OnInit {
     this.cargandoLista.set(true);
     this.errorLista.set(null);
 
+    await this.local.rellenarLotCodesDeCola();
     const locales = await this.local.abiertosLocales();
     const mapa = new Map<string, Registro>();
     for (const l of locales) {
@@ -419,22 +427,33 @@ export class PostcosechaPage implements OnInit {
     if (this.config.baseUrl()) {
       try {
         const r = await this.api.postcosechaAbiertas();
+        await this.local.guardarAbiertasServidor(r.partidas);
+        const delServidor = new Set<string>();
         for (const p of r.partidas) {
           // Gana el servidor: trae el lot_code y lo que cargaron otros equipos.
           // Lo local se suma, no se pisa: una etapa recién capturada sin señal
           // todavía no está allá.
-          mapa.set(p.guid, this.aRegistro(p, mapa.get(p.guid)));
+          delServidor.add(p.guid);
+          const previo = mapa.get(p.guid);
+          if (previo?.soloLocal && !previo.lotCode && p.lot_code) {
+            await this.local.fijarLotCode(p.guid, p.lot_code);
+          }
+          mapa.set(p.guid, this.aRegistro(p, previo));
         }
         this.listaDesdeServidor.set(true);
+        await this.resolverSinNumero(
+          locales.map((l) => l.guid).filter((g) => !delServidor.has(g)),
+          mapa,
+        );
       } catch {
         this.listaDesdeServidor.set(false);
-        this.errorLista.set(
-          'Sin respuesta del servidor: se muestran solo los registros de este equipo.',
-        );
+        await this.usarListaGuardada(mapa);
       }
     } else {
       this.listaDesdeServidor.set(false);
+      await this.usarListaGuardada(mapa);
     }
+    await this.marcarSituacion(mapa);
 
     this.registros.set(
       [...mapa.values()].sort((a, b) => a.fechaInicio.localeCompare(b.fechaInicio)),
@@ -446,6 +465,104 @@ export class PostcosechaPage implements OnInit {
       const nuevo = this.registros().find((x) => x.guid === abierto.guid);
       if (nuevo) this.registro.set(nuevo);
     }
+  }
+
+  /**
+   * Sin red: la ultima lista del servidor guardada, con sus numeros. Antes
+   * solo quedaba lo capturado en este equipo, y una partida con numero dado
+   * por el servidor lo perdia al quedarse sin señal.
+   */
+  private async usarListaGuardada(mapa: Map<string, Registro>): Promise<void> {
+    const g = await this.local.abiertasServidorGuardadas();
+    for (const p of g.partidas) {
+      mapa.set(p.guid, this.aRegistro(p, mapa.get(p.guid)));
+    }
+    const at = g.at ? new Date(g.at) : null;
+    const z = (n: number) => String(n).padStart(2, '0');
+    this.errorLista.set(
+      at
+        ? `Sin respuesta del servidor: se muestran los registros de este equipo y los guardados el ` +
+            `${at.getFullYear()}-${z(at.getMonth() + 1)}-${z(at.getDate())} ${z(at.getHours())}:${z(at.getMinutes())}.`
+        : 'Sin respuesta del servidor: se muestran solo los registros de este equipo.',
+    );
+  }
+
+  /**
+   * Partidas de este equipo que el servidor no lista como abiertas: se le
+   * pregunta por cada una. Si la tiene, se guarda su numero (o se da por
+   * cerrada); si no, queda marcada `no_llego` para poder reenviarla.
+   */
+  private async resolverSinNumero(guids: string[], mapa: Map<string, Registro>): Promise<void> {
+    if (guids.length === 0) return;
+    let estados: { guid: string; existe: boolean; lot_code: string | null; cerrada: boolean }[];
+    try {
+      estados = (await this.api.postcosechaEstado(guids)).estados;
+    } catch {
+      return;
+    }
+    for (const e of estados) {
+      const reg = mapa.get(e.guid);
+      if (!reg) continue;
+      if (e.existe && e.cerrada) {
+        await this.local.cerrarProceso(e.guid);
+        mapa.delete(e.guid);
+      } else if (e.existe && e.lot_code) {
+        await this.local.fijarLotCode(e.guid, e.lot_code);
+        mapa.set(e.guid, { ...reg, lotCode: e.lot_code, situacion: null });
+      } else if (!e.existe) {
+        mapa.set(e.guid, { ...reg, situacion: 'no_llego' });
+      }
+    }
+  }
+
+  /** Lo que la cola sabe de las partidas sin numero: sin enviar o rechazadas. */
+  private async marcarSituacion(mapa: Map<string, Registro>): Promise<void> {
+    const sinNumero = [...mapa.values()].filter((r) => !r.lotCode);
+    const cola = await this.local.estadoEnCola(sinNumero.map((r) => r.guid));
+    for (const r of sinNumero) {
+      const c = cola.get(r.guid);
+      if (c?.estado === 'RECHAZADO') {
+        mapa.set(r.guid, { ...r, situacion: 'rechazado', motivo: c.motivo });
+      } else if (c && (c.estado === 'PENDIENTE' || c.estado === 'ENVIANDO')) {
+        mapa.set(r.guid, { ...r, situacion: 'pendiente', motivo: null });
+      } else if (!c && r.situacion !== 'no_llego' && !this.listaDesdeServidor()) {
+        mapa.set(r.guid, { ...r, situacion: null });
+      }
+    }
+  }
+
+  /** Manda ya lo que este pendiente, sin esperar el reintento. */
+  async enviarAhora(): Promise<void> {
+    await this.cola.flush('postcosecha-manual', true);
+    await this.cargarLista();
+  }
+
+  /** Vuelve a mandar una partida que el servidor dice no tener. */
+  async reenviar(r: Registro): Promise<void> {
+    const payload = await this.local.payloadDesdeEspejo(r.guid);
+    const res = await this.cola.reenviarPartida(r.guid, payload, {
+      lotCode: null,
+      lotCodeProvisional: r.lotCodeProvisional,
+    });
+    if ('error' in res) {
+      await this.aviso(res.error);
+      return;
+    }
+    await this.aviso('Partida enviada de nuevo: el número llega con la respuesta del servidor.');
+    await new Promise((ok) => setTimeout(ok, 2500));
+    await this.cargarLista();
+  }
+
+  /** Quita del equipo una partida rechazada (y con ella sus etapas). */
+  async quitarRechazada(r: Registro): Promise<void> {
+    const res = await this.cola.descartarRechazado(r.guid);
+    if ('error' in res) {
+      await this.aviso(res.error);
+      return;
+    }
+    await this.aviso('Partida quitada de este equipo. Sus etapas rechazadas se descartan desde Registros.');
+    this.vista.set('lista');
+    await this.cargarLista();
   }
 
   private aRegistro(p: PartidaApi, previo?: Registro): Registro {

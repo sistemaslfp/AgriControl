@@ -197,6 +197,21 @@ const server = http.createServer((req, res) => {
     return json(503, { error: 'sin red' });
   }
 
+  // Simula una base restaurada: el servidor "olvida" una partida (v0.1.65).
+  if (req.url.startsWith('/mock/olvidar_partida')) {
+    const lc = new URL(req.url, 'http://x').searchParams.get('lot_code');
+    for (const [g, x] of partidas) if (x.lot_code === lc) partidas.delete(g);
+    return json(200, { ok: true });
+  }
+
+  if (req.url.startsWith('/v4/postcosecha_estado')) {
+    const guids = (new URL(req.url, 'http://x').searchParams.get('guids') ?? '').split(',').filter((g) => g);
+    return json(200, { server_time: new Date().toISOString(), estados: guids.map((g) => {
+      const x = partidas.get(g);
+      return { guid: g, existe: !!x, lot_code: x?.lot_code ?? null, cerrada: !!x?.cerrada };
+    }) });
+  }
+
   if (req.url.startsWith('/v4/postcosecha_pendientes')) {
     const tomadas = new Set([...partidas.values()].flatMap((p) => p.payload.cosecha_ids ?? []));
     // `desde` recorta la ventana igual que V4.php: la pantalla pide por

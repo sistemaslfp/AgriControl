@@ -26,6 +26,7 @@ servidor que ningún equipo les pega.
 | `GET /v4/catalogos_version` | solo `version` (md5 de lo que entrega `/v4/catalogos`). La app la compara al abrir y muestra "Hay modificaciones en los maestros" |
 | `GET /v4/am_abiertos?fecha=YYYY-MM-DD[&finca_id=N][&modulo=pm\|cosecha\|todos]` | tareas AM sin cierre, una fila por persona. `fecha` obligatoria; `todos` = sin filtrar por pantalla (edición de AM) |
 | `GET /v4/postcosecha_pendientes[?desde=…]` | cosechas disponibles para armar una partida. Cada día trae `seq_usado` (último consecutivo de partida) y `cosecha_guids`: la app lo guarda con Actualizar Maestros y al abrir, y sin red propone un número provisional; el definitivo lo da el servidor en orden de llegada |
+| `GET /v4/postcosecha_estado?guids=g1,g2` | por cada partida: `existe`, `lot_code` y `cerrada`. La app lo usa para dar número a las que tiene sin él y marcar las que el servidor no tiene (para reenviarlas con el mismo guid) |
 | `GET /v4/postcosecha_abiertas` | partidas abiertas con sus etapas |
 | `POST /v4/sync` | cola de la app: lote de hasta **200** registros |
 

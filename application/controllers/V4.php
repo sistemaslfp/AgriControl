@@ -244,6 +244,58 @@ class V4 extends RestController
     // GET /v4/postcosecha_abiertas — partidas sin peso final, con la ultima
     // etapa registrada. Es la lista "Registros Abiertos" de la pantalla.
     // -----------------------------------------------------------------
+    // -----------------------------------------------------------------
+    // GET /v4/postcosecha_estado?guids=g1,g2 — que paso con partidas que el
+    // telefono tiene sin numero (v0.1.65). Por cada guid: si llego, su
+    // lot_code y si ya esta cerrada. Lo que no llego vuelve con existe=false.
+    // -----------------------------------------------------------------
+    public function postcosecha_estado_get()
+    {
+        $crudo = (string) $this->input->get('guids', TRUE);
+        $guids = array();
+        foreach (explode(',', $crudo) as $g) {
+            $g = strtolower(trim($g));
+            if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $g)) {
+                $guids[$g] = TRUE;
+            }
+        }
+        $guids = array_slice(array_keys($guids), 0, 100);
+        if (empty($guids)) {
+            $this->response(array('error' => 'Falta el parametro guids'), 400);
+            return;
+        }
+
+        $db = $this->requireDb();
+        $debug_previo = $db->db_debug;
+        $db->db_debug = FALSE;
+        try {
+            $q = $db->select('guid, lot_code, peso_final')->from('pc_proceso')->where_in('guid', $guids)->get();
+        } catch (Throwable $e) {
+            $q = FALSE;
+        }
+        $db->db_debug = $debug_previo;
+        if ($q === FALSE) {
+            $this->response(array('error' => 'No se pudo consultar'), 500);
+            return;
+        }
+
+        $hay = array();
+        foreach ($q->result() as $f) {
+            $hay[strtolower($f->guid)] = $f;
+        }
+        $estados = array();
+        foreach ($guids as $g) {
+            $f = isset($hay[$g]) ? $hay[$g] : NULL;
+            $estados[] = array(
+                'guid'     => $g,
+                'existe'   => $f !== NULL,
+                'lot_code' => $f !== NULL ? $f->lot_code : NULL,
+                'cerrada'  => $f !== NULL && $f->peso_final !== NULL,
+            );
+        }
+        $this->response(array('server_time' => date('c'), 'estados' => $estados), 200);
+    }
+
     public function postcosecha_abiertas_get()
     {
         $db = $this->requireDb();

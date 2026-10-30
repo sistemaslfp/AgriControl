@@ -170,6 +170,11 @@ export interface PartidaApi {
   cosechas: number;
 }
 
+export interface PostcosechaEstadoResponse {
+  server_time: string;
+  estados: { guid: string; existe: boolean; lot_code: string | null; cerrada: boolean }[];
+}
+
 export interface PostcosechaAbiertasResponse {
   server_time: string;
   partidas: PartidaApi[];
@@ -242,6 +247,13 @@ export class ApiService {
   postcosechaPendientes(desde?: string): Promise<PostcosechaPendientesResponse> {
     const q = 'postcosecha_pendientes' + (desde ? `?desde=${encodeURIComponent(desde)}` : '');
     return this.get<PostcosechaPendientesResponse>(q);
+  }
+
+  /** Que paso con partidas que este equipo tiene sin numero (v0.1.65). */
+  postcosechaEstado(guids: string[]): Promise<PostcosechaEstadoResponse> {
+    return this.get<PostcosechaEstadoResponse>(
+      `postcosecha_estado?guids=${encodeURIComponent(guids.join(','))}`,
+    );
   }
 
   postcosechaAbiertas(): Promise<PostcosechaAbiertasResponse> {

@@ -26,6 +26,9 @@ export const KV = {
   RETRO_OVERRIDE: 'retroactividad_override',
   // Cuando se bajaron por ultima vez los dias de cosecha sin partida (v0.1.65).
   PC_PENDIENTES_AT: 'pc_pendientes_at',
+  // Ultima lista de partidas abiertas del servidor, para verlas sin red.
+  PC_ABIERTAS_JSON: 'pc_abiertas_json',
+  PC_ABIERTAS_AT: 'pc_abiertas_at',
 } as const;
 
 /**

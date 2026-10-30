@@ -326,8 +326,11 @@ export class SyncQueueService {
         // ya esta en el servidor, asi que puede ir primero sin riesgo; y tiene
         // que ir primero para que quitar a alguien de una tarea lo libere antes
         // de que llegue su AM nuevo o el cierre de la tarde.
+        // v0.1.65: la cosecha antes que la partida que la usa por guid, y la
+        // partida antes que sus etapas (una partida reenviada queda despues).
         `SELECT * FROM sync_queue WHERE estado = 'PENDIENTE'
-         ORDER BY CASE tipo WHEN 'am_edicion' THEN 0 WHEN 'am' THEN 1 ELSE 2 END,
+         ORDER BY CASE tipo WHEN 'am_edicion' THEN 0 WHEN 'am' THEN 1 WHEN 'cosecha' THEN 2
+                            WHEN 'pc_proceso' THEN 3 ELSE 4 END,
                   created_at_device ASC, guid ASC LIMIT ?;`,
         [SyncQueueService.TAMANO_LOTE],
       );
@@ -899,6 +902,66 @@ export class SyncQueueService {
       ]);
       await this.database.persistir();
     });
+  }
+
+  /**
+   * Vuelve a mandar una partida que el servidor dice no tener (v0.1.65): base
+   * reiniciada, un ACK de otra instalacion, una fila purgada. Mismo guid, asi
+   * que si en realidad estaba, vuelve como `duplicate` con su numero.
+   *
+   * - Con fila en la cola ENVIADA: vuelve a PENDIENTE, y con ella sus etapas,
+   *   analisis y peso final ya enviados (dependen de que la partida exista).
+   * - Sin fila (purgada): se encola de nuevo con `payload` y el mismo guid.
+   */
+  async reenviarPartida(
+    guid: string,
+    payload: Record<string, unknown> | null,
+    meta?: RegistroMeta,
+  ): Promise<{ ok: true } | { error: string }> {
+    await this.inicializado;
+    const r = await this.database.exclusivo(async () => {
+      const db = await this.database.abrir();
+      const q = await db.query(`SELECT estado FROM sync_queue WHERE guid = ? LIMIT 1;`, [guid]);
+      const fila = (q.values ?? [])[0] as Record<string, unknown> | undefined;
+      if (fila) {
+        const estado = String(fila['estado']);
+        if (estado === 'RECHAZADO') {
+          return { error: 'Esa partida fue rechazada por el servidor: no se puede reenviar igual.' };
+        }
+        if (estado === 'ENVIADO') {
+          await db.run(
+            `UPDATE sync_queue SET estado = 'PENDIENTE', acked_at = NULL, intentos = 0, ultimo_error = NULL
+              WHERE guid = ? AND estado = 'ENVIADO';`,
+            [guid],
+          );
+        }
+      } else {
+        if (!payload) {
+          return {
+            error:
+              'Este equipo ya no tiene los datos para reenviarla (no guarda qué cosechas llevaba). ' +
+              'Ármala de nuevo desde Nuevo registro.',
+          };
+        }
+        await db.run(
+          `INSERT INTO sync_queue (guid, tipo, payload, estado, created_at_device, meta)
+           VALUES (?, 'pc_proceso', ?, 'PENDIENTE', ?, ?);`,
+          [guid, JSON.stringify(payload), this.isoLocalDelDispositivo(), meta ? JSON.stringify(meta) : null],
+        );
+      }
+      await db.run(
+        `UPDATE sync_queue SET estado = 'PENDIENTE', acked_at = NULL, intentos = 0, ultimo_error = NULL
+          WHERE estado = 'ENVIADO' AND tipo IN ('pc_etapa', 'pc_calidad_ferm', 'pc_calidad_sec', 'pc_resultado')
+            AND payload LIKE ?;`,
+        [`%"proceso_guid":"${guid}"%`],
+      );
+      await this.auditar('REENVIO_PARTIDA', guid, fila ? `estado=${String(fila['estado'])}` : 'sin fila');
+      await this.database.persistir();
+      return { ok: true as const };
+    });
+    await this.refrescarConteo();
+    if ('ok' in r) void this.flush('reenvio-partida', true);
+    return r;
   }
 
   /**

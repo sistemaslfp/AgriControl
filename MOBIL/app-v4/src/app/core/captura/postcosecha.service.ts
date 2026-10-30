@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 
-import { ApiService, DiaPendienteApi } from '../api/api.service';
+import { ApiService, DiaPendienteApi, PartidaApi } from '../api/api.service';
 import { AppConfigService, KV } from '../config/app-config.service';
 import { DatabaseService } from '../db/database.service';
 
@@ -304,6 +304,108 @@ export class PostcosechaService {
       [procesoGuid, etapa, JSON.stringify(datos), new Date().toISOString()],
     );
     await this.database.persistir();
+  }
+
+  // ------------------------------------------------------------------
+  // Numero de partida: que no se pierda sin red (v0.1.65)
+  // ------------------------------------------------------------------
+
+  /**
+   * Las partidas con ACK anterior a v0.1.65 tienen el numero solo en
+   * `sync_queue.meta` (lotCode): se copia al espejo para verlo sin red.
+   */
+  async rellenarLotCodesDeCola(): Promise<void> {
+    const db = await this.database.abrir();
+    const r = await db.query(
+      `SELECT q.guid, q.meta FROM sync_queue q
+         JOIN pc_proceso_local p ON p.guid = q.guid
+        WHERE q.tipo = 'pc_proceso' AND p.lot_code IS NULL AND q.meta LIKE '%lotCode":"%';`,
+    );
+    let cambios = 0;
+    for (const f of (r.values ?? []) as Record<string, unknown>[]) {
+      try {
+        const m = JSON.parse(String(f['meta'])) as { lotCode?: string | null };
+        if (m.lotCode) {
+          await db.run(`UPDATE pc_proceso_local SET lot_code = ? WHERE guid = ?;`, [
+            m.lotCode,
+            String(f['guid']),
+          ]);
+          cambios++;
+        }
+      } catch {
+        // meta ilegible: se queda como estaba
+      }
+    }
+    if (cambios > 0) await this.database.persistir();
+  }
+
+  async fijarLotCode(guid: string, lotCode: string): Promise<void> {
+    const db = await this.database.abrir();
+    await db.run(`UPDATE pc_proceso_local SET lot_code = ? WHERE guid = ?;`, [lotCode, guid]);
+    await this.database.persistir();
+  }
+
+  /** La ultima lista de partidas abiertas del servidor, para verla sin red. */
+  async guardarAbiertasServidor(partidas: PartidaApi[]): Promise<void> {
+    await this.config.set(KV.PC_ABIERTAS_JSON, JSON.stringify(partidas));
+    await this.config.set(KV.PC_ABIERTAS_AT, new Date().toISOString());
+  }
+
+  async abiertasServidorGuardadas(): Promise<{ partidas: PartidaApi[]; at: string | null }> {
+    const crudo = await this.config.get(KV.PC_ABIERTAS_JSON);
+    let partidas: PartidaApi[] = [];
+    try {
+      partidas = crudo ? (JSON.parse(crudo) as PartidaApi[]) : [];
+    } catch {
+      partidas = [];
+    }
+    return { partidas, at: await this.config.get(KV.PC_ABIERTAS_AT) };
+  }
+
+  /** Estado en la cola del pc_proceso de cada partida local. */
+  async estadoEnCola(
+    guids: string[],
+  ): Promise<Map<string, { estado: string; motivo: string | null; intentos: number }>> {
+    const mapa = new Map<string, { estado: string; motivo: string | null; intentos: number }>();
+    if (guids.length === 0) return mapa;
+    const db = await this.database.abrir();
+    const marcas = guids.map(() => '?').join(',');
+    const r = await db.query(
+      `SELECT guid, estado, motivo_rechazo, intentos FROM sync_queue
+        WHERE tipo = 'pc_proceso' AND guid IN (${marcas});`,
+      guids,
+    );
+    for (const f of (r.values ?? []) as Record<string, unknown>[]) {
+      mapa.set(String(f['guid']), {
+        estado: String(f['estado']),
+        motivo: f['motivo_rechazo'] == null ? null : String(f['motivo_rechazo']),
+        intentos: Number(f['intentos'] ?? 0),
+      });
+    }
+    return mapa;
+  }
+
+  /** Payload de pc_proceso armado desde el espejo, para reenviarlo. */
+  async payloadDesdeEspejo(guid: string): Promise<Record<string, unknown> | null> {
+    const db = await this.database.abrir();
+    const r = await db.query(
+      `SELECT supervisor_id, fecha_inicio, peso_mallas, cosecha_ids, cosecha_guids
+         FROM pc_proceso_local WHERE guid = ? LIMIT 1;`,
+      [guid],
+    );
+    const f = (r.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!f) return null;
+    const ids = String(f['cosecha_ids'] ?? '').split(',').map(Number).filter((x) => x > 0);
+    const guids = String(f['cosecha_guids'] ?? '').split(',').filter((x) => x.length > 0);
+    if (ids.length === 0 && guids.length === 0) return null;
+    return {
+      supervisor_id: Number(f['supervisor_id']),
+      fecha_inicio: String(f['fecha_inicio']),
+      peso_mallas: Number(f['peso_mallas']),
+      cosecha_ids: ids,
+      ...(guids.length > 0 ? { cosecha_guids: guids } : {}),
+      comentario: '',
+    };
   }
 
   /** El peso final cierra el registro: deja de estar abierto también aquí. */

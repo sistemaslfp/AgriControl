@@ -79,3 +79,21 @@ ion-checkbox.ver-todo-pendiente::part(label) {
   margin-left: 6px;
   vertical-align: middle;
 }
+
+.situacion {
+  font-size: 0.82rem;
+  white-space: normal;
+
+  &.pendiente {
+    color: #8a5a00;
+  }
+
+  &.rechazado {
+    color: var(--ion-color-danger);
+  }
+}
+
+.situacion-detalle ion-button {
+  display: block;
+  margin-top: 8px;
+}

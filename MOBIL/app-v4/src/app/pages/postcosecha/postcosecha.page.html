@@ -64,6 +64,11 @@
                   </span>
                 }
               </h3>
+              @switch (r.situacion) {
+                @case ('pendiente') { <p class="situacion pendiente">Sin enviar todavía</p> }
+                @case ('rechazado') { <p class="situacion rechazado">Rechazada: {{ r.motivo }}</p> }
+                @case ('no_llego') { <p class="situacion rechazado">No está en el servidor: ábrela para reenviarla</p> }
+              }
               <p>Cosecha del {{ r.fechaCosecha }} · {{ r.cosechas }} registro(s) de cosecha</p>
               <p>{{ r.pesoLote }} lb · baba {{ r.pesoBaba }} lb</p>
             </ion-label>
@@ -271,6 +276,29 @@
         </ion-label>
       </ion-item>
     </ion-list>
+
+    @switch (r.situacion) {
+      @case ('pendiente') {
+        <div class="banner aviso situacion-detalle">
+          Esta partida todavía no salió del equipo: el número llega cuando el servidor la reciba.
+          <ion-button size="small" fill="outline" class="enviar-ahora" (click)="enviarAhora()">Enviar ahora</ion-button>
+        </div>
+      }
+      @case ('no_llego') {
+        <div class="banner alerta situacion-detalle">
+          El servidor no tiene esta partida (por ejemplo, si se restauró la base). Reenviarla
+          le asigna su número; sus etapas ya registradas se mandan detrás.
+          <ion-button size="small" class="reenviar" (click)="reenviar(r)">Reenviar y asignar número</ion-button>
+        </div>
+      }
+      @case ('rechazado') {
+        <div class="banner alerta situacion-detalle">
+          El servidor rechazó esta partida: {{ r.motivo }}. No va a recibir número; ármala de
+          nuevo desde Nuevo registro.
+          <ion-button size="small" fill="outline" color="danger" class="quitar" (click)="quitarRechazada(r)">Quitar de este equipo</ion-button>
+        </div>
+      }
+    }
 
     @let etapa = etapaActualDef();
     <h2 class="titulo-seccion ventana-etapa" [attr.data-ventana]="etapa.clave">
