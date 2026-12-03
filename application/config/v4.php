@@ -52,7 +52,7 @@ $config['cosecha_unidad_ids'] = array(4);
 // build.gradle con que se generó ese APK: la app compara contra el suyo.
 
 $config['app_movil'] = array(
-    'version_code' => 7,
-    'version_name' => '0.1.65',
-    'apk'          => 'lagricontrol-0.1.65.apk',
+    'version_code' => 8,
+    'version_name' => '0.1.70',
+    'apk'          => 'lagricontrol-0.1.70.apk',
 );

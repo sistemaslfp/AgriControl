@@ -1,6 +1,6 @@
 {
   "name": "lagricontrol-app-v4",
-  "version": "0.1.65",
+  "version": "0.1.70",
   "author": "Life Food Products",
   "scripts": {
     "ng": "ng",
