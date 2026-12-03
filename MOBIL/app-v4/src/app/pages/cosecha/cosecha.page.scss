@@ -113,3 +113,8 @@
 .por-modulo span + span::before {
   content: ' · ';
 }
+
+.en-curso {
+  color: var(--ion-color-warning-shade);
+  font-weight: 600;
+}

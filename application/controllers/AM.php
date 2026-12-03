@@ -36,7 +36,8 @@ class AM extends Public_controller {
         $crud->unset_read();
         
         $crud->display_as('modulos', 'M&oacute;dulos')
-        ->display_as('operario', 'Trabajador');
+        ->display_as('operario', 'Trabajador')
+        ->display_as('estado_trabajador', 'Estado');
         
         // Mostrar los nombres de los m��dulos en lugar de sus id
         $this->db->select('id, modulo');
@@ -51,7 +52,7 @@ class AM extends Public_controller {
         
         // fin de c��digo para Mostrar los nombres de los m��dulos en lugar de sus id
         
-        $crud->columns('fecha', 'hora', 'finca', 'supervisor', 'cultivo', 'lote', 'modulos', 'operario', 'subtarea' );
+        $crud->columns('fecha', 'hora', 'finca', 'supervisor', 'cultivo', 'lote', 'modulos', 'operario', 'estado_trabajador', 'subtarea' );
         
         $filtro_fecha_am = $this->input->get('fechaDesde');
 

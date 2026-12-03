@@ -1,4 +1,13 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   IonBackButton,
@@ -35,6 +44,13 @@ import {
   AsignacionesService,
   opcionesDePersonas,
 } from '../../core/captura/asignaciones.service';
+import {
+  Autoguardado,
+  BorradorCierre,
+  BorradorCierreService,
+  CabeceraBorrador,
+  DiaConBorrador,
+} from '../../core/captura/borrador-cierre.service';
 import { AppConfigService } from '../../core/config/app-config.service';
 import { BootstrapService } from '../../core/bootstrap/bootstrap.service';
 import {
@@ -66,6 +82,8 @@ interface CierrePm {
   cantidad: string;
   comentario: string;
 }
+
+type DatosBorrador = Pick<CierrePm, 'cantidad' | 'comentario'>;
 
 /**
  * Reporte PM — el CIERRE de una tarea AM.
@@ -137,7 +155,7 @@ export interface GrupoTareaAm {
     IonToolbar,
   ],
 })
-export class PmPage implements OnInit {
+export class PmPage implements OnInit, OnDestroy {
   private readonly catalogo = inject(CatalogQueryService);
   private readonly fechas = inject(FechaService);
   private readonly bootstrap = inject(BootstrapService);
@@ -149,6 +167,14 @@ export class PmPage implements OnInit {
   private readonly toast = inject(ToastController);
   private readonly router = inject(Router);
   private readonly ruta = inject(ActivatedRoute);
+  private readonly borradores = inject(BorradorCierreService);
+
+  // --- Borradores (2026-12-02): lo escrito sobrevive a que Android mate la app ---
+  private readonly autoguardado = new Autoguardado();
+  readonly conBorrador = signal<Set<string>>(new Set());
+  readonly huerfanos = signal<BorradorCierre<DatosBorrador>[]>([]);
+  readonly otrosDias = signal<DiaConBorrador[]>([]);
+  private cerrado = false;
 
   // --- Encabezado ---
   readonly fecha = signal(''); // YYYY-MM-DD
@@ -287,6 +313,43 @@ export class PmPage implements OnInit {
 
   constructor() {
     addIcons({ cloudOfflineOutline, cloudUploadOutline, refreshOutline, personOutline });
+    effect(() => {
+      const fecha = this.fecha();
+      const elegidas = this.elegidas();
+      const cabecera = this.cabeceraBorrador();
+      if (!fecha || elegidas.length === 0 || this.enCorreccion()) return;
+      untracked(() =>
+        this.autoguardado.programar(async () => {
+          if (this.cerrado) return;
+          await this.borradores.guardar<DatosBorrador>(
+            'pm',
+            fecha,
+            cabecera,
+            elegidas.map((c) => ({
+              asignacion: c.asignacion,
+              datos: { cantidad: c.cantidad, comentario: c.comentario },
+            })),
+          );
+          const ya = new Set(this.conBorrador());
+          for (const c of elegidas) ya.add(this.clave(c.asignacion));
+          this.conBorrador.set(ya);
+        }),
+      );
+    });
+  }
+
+  private readonly cabeceraBorrador = computed<CabeceraBorrador>(() => ({
+    horaCierre: this.horaCierre(),
+    fincaId: this.finca()?.id ?? null,
+    fincaNombre: this.finca()?.nombre ?? null,
+    responsableId: this.responsable()?.id ?? null,
+    responsableNombre: this.responsable()?.nombre ?? null,
+    retroactivo: this.retroactivo(),
+    justificacion: this.justificacion(),
+  }));
+
+  async ngOnDestroy(): Promise<void> {
+    await this.autoguardado.cerrar();
   }
 
   async ngOnInit(): Promise<void> {
@@ -480,6 +543,7 @@ export class PmPage implements OnInit {
     for (const a of [...locales, ...delServidor]) {
       mapa.set(`${a.amGuid}|${a.personalId}`, a);
     }
+    const recuperables = await this.borradoresDeLaLista(fecha, fincaId, mapa);
     // Se ordena por tarea y, dentro de cada tarea, por nombre. El orden plano
     // por nombre mezclaba personas de tareas distintas: quien despues revisaba
     // el PM no podia saber cuales se habian programado juntas.
@@ -502,8 +566,107 @@ export class PmPage implements OnInit {
     // Se conserva lo ya elegido que siga existiendo en la lista nueva.
     const vivas = new Set(lista.map((a) => `${a.amGuid}|${a.personalId}`));
     this.elegidas.set(this.elegidas().filter((c) => vivas.has(this.clave(c.asignacion))));
+    await this.restaurarBorradores(recuperables, mapa);
     this.cargandoLista.set(false);
     await this.aplicarCorreccion();
+  }
+
+  /** Igual que Cosecha: ver `CosechaPage.borradoresDeLaLista`. */
+  private async borradoresDeLaLista(
+    fecha: string,
+    fincaId: number | null,
+    mapa: Map<string, AsignacionAmLocal>,
+  ): Promise<BorradorCierre<DatosBorrador>[]> {
+    this.otrosDias.set((await this.borradores.dias('pm')).filter((d) => d.fecha !== fecha));
+    if (this.enCorreccion()) {
+      this.huerfanos.set([]);
+      return [];
+    }
+    const todos = await this.borradores.deFecha<DatosBorrador>('pm', fecha);
+    const recuperables: BorradorCierre<DatosBorrador>[] = [];
+    const huerfanos: BorradorCierre<DatosBorrador>[] = [];
+    for (const b of todos) {
+      const k = `${b.amGuid}|${b.personalId}`;
+      const otraFinca =
+        fincaId !== null && b.cabecera.fincaId !== null && b.cabecera.fincaId !== fincaId;
+      if (!otraFinca && mapa.has(k)) {
+        recuperables.push(b);
+      } else if (!otraFinca && !this.listaDesdeServidor()) {
+        mapa.set(k, b.asignacion);
+        recuperables.push(b);
+      } else {
+        huerfanos.push(b);
+      }
+    }
+    this.huerfanos.set(huerfanos);
+    this.conBorrador.set(new Set(todos.map((b) => `${b.amGuid}|${b.personalId}`)));
+    return recuperables;
+  }
+
+  private async restaurarBorradores(
+    recuperables: BorradorCierre<DatosBorrador>[],
+    mapa: Map<string, AsignacionAmLocal>,
+  ): Promise<void> {
+    const ya = new Set(this.elegidas().map((c) => this.clave(c.asignacion)));
+    const nuevas: CierrePm[] = recuperables
+      .filter((b) => !ya.has(`${b.amGuid}|${b.personalId}`))
+      .map((b) => ({
+        asignacion: mapa.get(`${b.amGuid}|${b.personalId}`) ?? b.asignacion,
+        cantidad: b.datos.cantidad ?? '',
+        comentario: b.datos.comentario ?? '',
+      }));
+    if (nuevas.length === 0) return;
+    // En el orden de la lista: los borradores se guardan juntos y su fecha empata.
+    const orden = new Map(this.disponibles().map((x, i) => [this.clave(x), i] as const));
+    nuevas.sort(
+      (x, y) =>
+        (orden.get(this.clave(x.asignacion)) ?? 1e9) - (orden.get(this.clave(y.asignacion)) ?? 1e9),
+    );
+    const vacia = ya.size === 0;
+    this.elegidas.set([...this.elegidas(), ...nuevas]);
+    if (vacia) {
+      const cab = recuperables[recuperables.length - 1].cabecera;
+      if (cab.horaCierre) this.horaCierre.set(cab.horaCierre);
+      if (!this.responsable() && cab.responsableId !== null) {
+        this.responsable.set({ id: cab.responsableId, nombre: cab.responsableNombre ?? '' });
+      }
+      if (!this.finca() && cab.fincaId !== null) {
+        this.finca.set({ id: cab.fincaId, nombre: cab.fincaNombre ?? '' });
+      }
+      this.retroactivo.set(cab.retroactivo);
+      this.justificacion.set(cab.justificacion);
+    }
+    await this.aviso(
+      `Se recuperó lo que habías escrito: ${nuevas.length} persona(s) con PM en curso.`,
+    );
+  }
+
+  /** "En curso · 2 personas · 1 con avance" en la tarjeta de la tarea. */
+  enCurso(g: GrupoTareaAm): string | null {
+    const guardadas = this.conBorrador();
+    const cierres = this.elegidas().filter(
+      (c) => this.claveGrupo(c.asignacion) === g.clave && guardadas.has(this.clave(c.asignacion)),
+    );
+    if (cierres.length === 0) return null;
+    const conAvance = cierres.filter((c) => c.cantidad.trim() !== '').length;
+    const personas = cierres.length === 1 ? '1 persona' : `${cierres.length} personas`;
+    return `En curso · ${personas} · ${conAvance} con avance`;
+  }
+
+  async irADia(fecha: string): Promise<void> {
+    await this.autoguardado.ya();
+    this.fecha.set(fecha);
+    this.elegidas.set([]);
+    this.irA(0);
+    await this.cargarLista();
+  }
+
+  async descartarHuerfano(b: BorradorCierre<DatosBorrador>): Promise<void> {
+    await this.borradores.descartar('pm', [b]);
+    this.huerfanos.set(this.huerfanos().filter((x) => x !== b));
+    const ya = new Set(this.conBorrador());
+    ya.delete(`${b.amGuid}|${b.personalId}`);
+    this.conBorrador.set(ya);
   }
 
   clave(a: AsignacionAmLocal): string {
@@ -640,6 +803,16 @@ export class PmPage implements OnInit {
 
     this.elegidas.set([...otras, ...nuevas]);
     this.irA(Math.min(this.paso(), this.totalPasos() - 1));
+    // Quitar a una persona del formulario es descartar lo que se le escribio.
+    const quitadas = [...previas.values()]
+      .filter((c) => !quedan.has(this.clave(c.asignacion)))
+      .map((c) => c.asignacion);
+    if (quitadas.length > 0) {
+      void this.borradores.descartar('pm', quitadas);
+      const ya = new Set(this.conBorrador());
+      for (const a of quitadas) ya.delete(this.clave(a));
+      this.conBorrador.set(ya);
+    }
   }
 
   // ------------------------------------------------------------------
@@ -658,6 +831,7 @@ export class PmPage implements OnInit {
 
   async setFecha(valor: string | string[] | null | undefined): Promise<void> {
     if (typeof valor === 'string' && valor && valor.slice(0, 10) !== this.fecha()) {
+      await this.autoguardado.ya();
       this.fecha.set(valor.slice(0, 10));
       // Cambiar la fecha cambia por completo qué tareas hay abiertas.
       this.elegidas.set([]);
@@ -728,6 +902,7 @@ export class PmPage implements OnInit {
     this.cerrarSelector();
     if (d === 'finca') {
       const antes = this.finca()?.id;
+      await this.autoguardado.ya();
       this.finca.set(ref);
       // Solo un cambio REAL de finca invalida las tareas ya elegidas.
       // `antes === undefined` es "todavia no habia finca", no un cambio.
@@ -773,6 +948,8 @@ export class PmPage implements OnInit {
       return;
     }
     this.guardando.set(true);
+    this.cerrado = true;
+    this.autoguardado.cancelar();
     const guids: string[] = [];
     let corregidos = 0;
     try {
@@ -823,6 +1000,7 @@ export class PmPage implements OnInit {
         } else {
           guid = await this.cola.enqueue('pm', payload, meta);
         }
+        await this.borradores.descartar('pm', [a]);
         guids.push(guid);
         await this.asignaciones.registrarPm(
           guid,

@@ -111,6 +111,31 @@
       </ng-template>
     </ion-modal>
 
+    @for (d of otrosDias(); track d.fecha) {
+      <div class="banner aviso en-curso-dia">
+        Cosecha en curso sin enviar del {{ d.fecha }} ·
+        {{ d.personas }} {{ d.personas === 1 ? 'persona' : 'personas' }}
+        <ion-button size="small" fill="outline" (click)="irADia(d.fecha)">Ir</ion-button>
+      </div>
+    }
+
+    @if (huerfanos().length > 0) {
+      <div class="banner aviso huerfanos">
+        Cosecha en curso de tareas que no están en esta lista (otra finca, o ya
+        se cerraron en otro equipo):
+        <ul>
+          @for (b of huerfanos(); track b.amGuid + b.personalId) {
+            <li>
+              {{ b.asignacion.trabajador }} · {{ b.asignacion.lote }} · {{ b.asignacion.subtarea }}
+              <ion-button size="small" fill="clear" color="danger" (click)="descartarHuerfano(b)">
+                Descartar
+              </ion-button>
+            </li>
+          }
+        </ul>
+      </div>
+    }
+
     <div class="cabecera-trabajador">
       <h2 class="titulo-seccion">Tareas de cosecha sin cerrar</h2>
       @if (cargandoLista()) {
@@ -149,6 +174,9 @@
               <p [class.con-eleccion]="elegidasDe(g).length > 0">
                 {{ resumenPersonas(g) }}
               </p>
+              @if (enCurso(g); as t) {
+                <p class="en-curso">{{ t }}</p>
+              }
               @if (g.soloLocal) {
                 <p class="pendiente">Cargada en este equipo, todavía sin enviar</p>
               }

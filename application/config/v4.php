@@ -50,6 +50,7 @@ $config['cosecha_unidad_ids'] = array(4);
 // Versión publicada de la app (GET /v4/version y GET /v4/apk). El APK va en
 // public/apk/ y NO se versiona. version_code tiene que ser el versionCode del
 // build.gradle con que se generó ese APK: la app compara contra el suyo.
+
 $config['app_movil'] = array(
     'version_code' => 7,
     'version_name' => '0.1.65',

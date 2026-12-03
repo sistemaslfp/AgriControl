@@ -8,10 +8,15 @@ import {
   IonList,
   IonModal,
   IonSpinner,
+  ToastController,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { createOutline } from 'ionicons/icons';
+import { createOutline, lockClosedOutline } from 'ionicons/icons';
 
+import {
+  BorradorCierreService,
+  TipoBorrador,
+} from '../../core/captura/borrador-cierre.service';
 import { EdicionAmService, TareaAbierta } from '../../core/captura/edicion-am.service';
 import { FechaService } from '../../core/captura/fecha.service';
 
@@ -66,14 +71,17 @@ import { FechaService } from '../../core/captura/fecha.service';
 
     @for (t of tareas(); track t.clave) {
       <ion-list inset="true" class="tarjeta-abierta">
-        <ion-item button="true" detail="true" (click)="editar.emit(t)">
-          <ion-icon slot="start" name="create-outline"></ion-icon>
+        <ion-item button="true" [detail]="!bloqueo(t)" (click)="abrir(t)">
+          <ion-icon slot="start" [name]="bloqueo(t) ? 'lock-closed-outline' : 'create-outline'"></ion-icon>
           <ion-label>
             <strong class="lote-revision">{{ t.lote }}@if (t.modulos) { · Mód. {{ t.modulos }} }</strong>
             <p>{{ t.tarea ? t.tarea + ' / ' : '' }}{{ t.subtarea }}</p>
             <p>{{ t.personas.length }} persona(s) · {{ t.fechaProceso.slice(11, 16) }}</p>
             @if (sinEnviar(t) > 0) {
               <p class="pendiente">{{ sinEnviar(t) }} sin enviar</p>
+            }
+            @if (bloqueo(t); as b) {
+              <p class="en-curso">{{ b === 'cosecha' ? 'Cosecha' : 'PM' }} en curso: no se puede editar</p>
             }
           </ion-label>
         </ion-item>
@@ -84,6 +92,8 @@ import { FechaService } from '../../core/captura/fecha.service';
 export class AmAbiertasComponent implements OnInit {
   private readonly edicion = inject(EdicionAmService);
   private readonly fechas = inject(FechaService);
+  private readonly borradores = inject(BorradorCierreService);
+  private readonly toast = inject(ToastController);
 
   readonly editar = output<TareaAbierta>();
 
@@ -92,11 +102,44 @@ export class AmAbiertasComponent implements OnInit {
   readonly cargando = signal(false);
   readonly verificando = signal(false);
   readonly verificado = signal(true);
+  /** am_guid con Cosecha o PM a medio escribir en este equipo (Kevin, 2026-12-02). */
+  readonly enCierre = signal<Map<string, TipoBorrador>>(new Map());
   readonly limites = this.fechas.limites('am', false);
   private consulta = 0;
 
   constructor() {
-    addIcons({ createOutline });
+    addIcons({ createOutline, lockClosedOutline });
+  }
+
+  bloqueo(t: TareaAbierta): TipoBorrador | null {
+    const m = this.enCierre();
+    for (const p of t.personas) {
+      const tipo = m.get(p.amGuid);
+      if (tipo) return tipo;
+    }
+    return null;
+  }
+
+  /**
+   * Editar un AM con un cierre a medio escribir dejaria ese borrador colgando
+   * de personas o modulos que ya no estan. Se envia o se descarta primero.
+   */
+  async abrir(t: TareaAbierta): Promise<void> {
+    this.enCierre.set(await this.borradores.amGuidsConBorrador());
+    const b = this.bloqueo(t);
+    if (!b) {
+      this.editar.emit(t);
+      return;
+    }
+    const pantalla = b === 'cosecha' ? 'Cosecha' : 'PM';
+    const aviso = await this.toast.create({
+      message:
+        `Esta tarea tiene un ${pantalla} en curso en este equipo. ` +
+        `Envíalo, o quita a las personas en ${pantalla}, para poder editarla.`,
+      duration: 4500,
+      position: 'bottom',
+    });
+    await aviso.present();
   }
 
   async ngOnInit(): Promise<void> {
@@ -119,6 +162,7 @@ export class AmAbiertasComponent implements OnInit {
     const n = ++this.consulta;
     const fecha = this.fecha();
     this.cargando.set(true);
+    this.enCierre.set(await this.borradores.amGuidsConBorrador());
     const local = await this.edicion.listar(fecha, false);
     if (n !== this.consulta) return;
     this.tareas.set(local.tareas);

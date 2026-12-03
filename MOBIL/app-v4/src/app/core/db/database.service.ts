@@ -172,6 +172,18 @@ export class DatabaseService {
     // Dias de cosecha sin partida, como los dio el servidor la ultima vez
     // (v0.1.65): permiten abrir una postcosecha sin red. `seq_usado` es el
     // ultimo consecutivo de partida de ese dia, para el numero provisional.
+    // Lo escrito en Cosecha o PM sin enviar (2026-12-02). Solo local.
+    `CREATE TABLE IF NOT EXISTS cierre_borrador (
+       tipo        TEXT    NOT NULL,
+       am_guid     TEXT    NOT NULL,
+       personal_id INTEGER NOT NULL,
+       fecha       TEXT    NOT NULL,
+       asignacion  TEXT    NOT NULL,
+       cabecera    TEXT    NOT NULL,
+       datos       TEXT    NOT NULL,
+       actualizado TEXT    NOT NULL,
+       PRIMARY KEY (tipo, am_guid, personal_id)
+     );`,
     `CREATE TABLE IF NOT EXISTS cat_cosecha_pendiente (
        fecha       TEXT PRIMARY KEY,
        cosechas    INTEGER NOT NULL,

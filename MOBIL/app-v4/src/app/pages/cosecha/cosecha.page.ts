@@ -1,4 +1,14 @@
-import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   IonBackButton,
@@ -40,6 +50,13 @@ import {
   AsignacionesService,
   opcionesDePersonas,
 } from '../../core/captura/asignaciones.service';
+import {
+  Autoguardado,
+  BorradorCierre,
+  BorradorCierreService,
+  CabeceraBorrador,
+  DiaConBorrador,
+} from '../../core/captura/borrador-cierre.service';
 import { AppConfigService } from '../../core/config/app-config.service';
 import { BootstrapService } from '../../core/bootstrap/bootstrap.service';
 import {
@@ -93,6 +110,8 @@ interface CierreCosecha {
   sacos: Saco[];
   observaciones: string;
 }
+
+type DatosBorrador = Pick<CierreCosecha, 'modulos' | 'sacos' | 'observaciones'>;
 
 /** Una tarea AM de cosecha con las personas que le faltan cerrar. */
 export interface GrupoTareaCosecha {
@@ -156,7 +175,7 @@ export interface GrupoTareaCosecha {
     IonToolbar,
   ],
 })
-export class CosechaPage implements OnInit {
+export class CosechaPage implements OnInit, OnDestroy {
   private readonly catalogo = inject(CatalogQueryService);
   private readonly fechas = inject(FechaService);
   private readonly bootstrap = inject(BootstrapService);
@@ -168,6 +187,17 @@ export class CosechaPage implements OnInit {
   private readonly toast = inject(ToastController);
   private readonly router = inject(Router);
   private readonly ruta = inject(ActivatedRoute);
+  private readonly borradores = inject(BorradorCierreService);
+
+  // --- Borradores (2026-12-02): lo escrito sobrevive a que Android mate la app ---
+  private readonly autoguardado = new Autoguardado();
+  /** Claves (am_guid|persona) con borrador guardado en el equipo. */
+  readonly conBorrador = signal<Set<string>>(new Set());
+  /** Borradores de esta fecha que no entran en la lista: otra finca o tarea ya cerrada. */
+  readonly huerfanos = signal<BorradorCierre<DatosBorrador>[]>([]);
+  readonly otrosDias = signal<DiaConBorrador[]>([]);
+  /** Despues de Guardar no se vuelve a escribir: lo elegido ya esta en la cola. */
+  private cerrado = false;
 
   readonly vista = signal<'registro' | 'resumen'>('registro');
   private readonly resumen = viewChild(CosechaResumenComponent);
@@ -333,6 +363,43 @@ export class CosechaPage implements OnInit {
       refreshOutline,
       removeOutline,
     });
+    effect(() => {
+      const fecha = this.fecha();
+      const elegidas = this.elegidas();
+      const cabecera = this.cabeceraBorrador();
+      if (!fecha || elegidas.length === 0 || this.enCorreccion()) return;
+      untracked(() =>
+        this.autoguardado.programar(async () => {
+          if (this.cerrado) return;
+          await this.borradores.guardar<DatosBorrador>(
+            'cosecha',
+            fecha,
+            cabecera,
+            elegidas.map((c) => ({
+              asignacion: c.asignacion,
+              datos: { modulos: c.modulos, sacos: c.sacos, observaciones: c.observaciones },
+            })),
+          );
+          const ya = new Set(this.conBorrador());
+          for (const c of elegidas) ya.add(this.clave(c.asignacion));
+          this.conBorrador.set(ya);
+        }),
+      );
+    });
+  }
+
+  private readonly cabeceraBorrador = computed<CabeceraBorrador>(() => ({
+    horaCierre: this.horaCierre(),
+    fincaId: this.finca()?.id ?? null,
+    fincaNombre: this.finca()?.nombre ?? null,
+    responsableId: this.responsable()?.id ?? null,
+    responsableNombre: this.responsable()?.nombre ?? null,
+    retroactivo: this.retroactivo(),
+    justificacion: this.justificacion(),
+  }));
+
+  async ngOnDestroy(): Promise<void> {
+    await this.autoguardado.cerrar();
   }
 
   async ngOnInit(): Promise<void> {
@@ -521,6 +588,7 @@ export class CosechaPage implements OnInit {
     for (const a of [...locales, ...delServidor]) {
       mapa.set(`${a.amGuid}|${a.personalId}`, a);
     }
+    const recuperables = await this.borradoresDeLaLista(fecha, fincaId, mapa);
     const lista = [...mapa.values()].sort(
       (a, b) =>
         a.lote.localeCompare(b.lote) ||
@@ -535,8 +603,117 @@ export class CosechaPage implements OnInit {
 
     const vivas = new Set(lista.map((a) => `${a.amGuid}|${a.personalId}`));
     this.elegidas.set(this.elegidas().filter((c) => vivas.has(this.clave(c.asignacion))));
+    await this.restaurarBorradores(recuperables, mapa);
     this.cargandoLista.set(false);
     await this.aplicarCorreccion();
+  }
+
+  /**
+   * Los borradores de esta fecha y finca. Sin servidor, la tarea de un borrador
+   * se agrega a la lista aunque no venga en ella: es justo el caso de la app
+   * cerrada a mitad de un pesaje en el campo. Con servidor, si no viene es que
+   * ya se cerro (o es de otra finca) y queda aparte para descartarla.
+   */
+  private async borradoresDeLaLista(
+    fecha: string,
+    fincaId: number | null,
+    mapa: Map<string, AsignacionAmLocal>,
+  ): Promise<BorradorCierre<DatosBorrador>[]> {
+    this.otrosDias.set((await this.borradores.dias('cosecha')).filter((d) => d.fecha !== fecha));
+    if (this.enCorreccion()) {
+      this.huerfanos.set([]);
+      return [];
+    }
+    const todos = await this.borradores.deFecha<DatosBorrador>('cosecha', fecha);
+    const recuperables: BorradorCierre<DatosBorrador>[] = [];
+    const huerfanos: BorradorCierre<DatosBorrador>[] = [];
+    for (const b of todos) {
+      const k = `${b.amGuid}|${b.personalId}`;
+      const otraFinca =
+        fincaId !== null && b.cabecera.fincaId !== null && b.cabecera.fincaId !== fincaId;
+      if (!otraFinca && mapa.has(k)) {
+        recuperables.push(b);
+      } else if (!otraFinca && !this.listaDesdeServidor()) {
+        mapa.set(k, b.asignacion);
+        recuperables.push(b);
+      } else {
+        huerfanos.push(b);
+      }
+    }
+    this.huerfanos.set(huerfanos);
+    this.conBorrador.set(new Set(todos.map((b) => `${b.amGuid}|${b.personalId}`)));
+    return recuperables;
+  }
+
+  private async restaurarBorradores(
+    recuperables: BorradorCierre<DatosBorrador>[],
+    mapa: Map<string, AsignacionAmLocal>,
+  ): Promise<void> {
+    const ya = new Set(this.elegidas().map((c) => this.clave(c.asignacion)));
+    const nuevas: CierreCosecha[] = recuperables
+      .filter((b) => !ya.has(`${b.amGuid}|${b.personalId}`))
+      .map((b) => ({
+        asignacion: mapa.get(`${b.amGuid}|${b.personalId}`) ?? b.asignacion,
+        modulos: b.datos.modulos ?? [],
+        sacos:
+          b.datos.sacos?.length > 0 ? b.datos.sacos : [{ numero: 1, libras: null, moduloId: null }],
+        observaciones: b.datos.observaciones ?? '',
+      }));
+    if (nuevas.length === 0) return;
+    // En el orden de la lista: los borradores se guardan juntos y su fecha empata.
+    const orden = new Map(this.disponibles().map((x, i) => [this.clave(x), i] as const));
+    nuevas.sort(
+      (x, y) =>
+        (orden.get(this.clave(x.asignacion)) ?? 1e9) - (orden.get(this.clave(y.asignacion)) ?? 1e9),
+    );
+    const vacia = ya.size === 0;
+    this.elegidas.set([...this.elegidas(), ...nuevas]);
+    if (vacia) {
+      const cab = recuperables[recuperables.length - 1].cabecera;
+      if (cab.horaCierre) this.horaCierre.set(cab.horaCierre);
+      if (!this.responsable() && cab.responsableId !== null) {
+        this.responsable.set({ id: cab.responsableId, nombre: cab.responsableNombre ?? '' });
+      }
+      if (!this.finca() && cab.fincaId !== null) {
+        this.finca.set({ id: cab.fincaId, nombre: cab.fincaNombre ?? '' });
+      }
+      this.retroactivo.set(cab.retroactivo);
+      this.justificacion.set(cab.justificacion);
+    }
+    await this.aviso(
+      `Se recuperó lo que habías escrito: ${nuevas.length} persona(s) con cosecha en curso.`,
+    );
+  }
+
+  /** "En curso · 3 personas · 7 sacos" en la tarjeta de la tarea. */
+  enCurso(g: GrupoTareaCosecha): string | null {
+    const guardadas = this.conBorrador();
+    const cierres = this.elegidas().filter(
+      (c) => this.claveGrupo(c.asignacion) === g.clave && guardadas.has(this.clave(c.asignacion)),
+    );
+    if (cierres.length === 0) return null;
+    const sacos = cierres.reduce(
+      (a, c) => a + c.sacos.filter((s) => (s.libras ?? 0) > 0).length,
+      0,
+    );
+    const personas = cierres.length === 1 ? '1 persona' : `${cierres.length} personas`;
+    return `En curso · ${personas} · ${sacos} ${sacos === 1 ? 'saco' : 'sacos'}`;
+  }
+
+  async irADia(fecha: string): Promise<void> {
+    await this.autoguardado.ya();
+    this.fecha.set(fecha);
+    this.elegidas.set([]);
+    this.irA(0);
+    await this.cargarLista();
+  }
+
+  async descartarHuerfano(b: BorradorCierre<DatosBorrador>): Promise<void> {
+    await this.borradores.descartar('cosecha', [b]);
+    this.huerfanos.set(this.huerfanos().filter((x) => x !== b));
+    const ya = new Set(this.conBorrador());
+    ya.delete(`${b.amGuid}|${b.personalId}`);
+    this.conBorrador.set(ya);
   }
 
   clave(a: AsignacionAmLocal): string {
@@ -633,6 +810,16 @@ export class CosechaPage implements OnInit {
       );
     this.elegidas.set([...otras, ...nuevas]);
     this.irA(Math.min(this.paso(), this.totalPasos() - 1));
+    // Quitar a una persona del formulario es descartar lo que se le escribio.
+    const quitadas = [...previas.values()]
+      .filter((c) => !quedan.has(this.clave(c.asignacion)))
+      .map((c) => c.asignacion);
+    if (quitadas.length > 0) {
+      void this.borradores.descartar('cosecha', quitadas);
+      const ya = new Set(this.conBorrador());
+      for (const a of quitadas) ya.delete(this.clave(a));
+      this.conBorrador.set(ya);
+    }
   }
 
   // ------------------------------------------------------------------
@@ -846,6 +1033,7 @@ export class CosechaPage implements OnInit {
 
   async setFecha(valor: string | string[] | null | undefined): Promise<void> {
     if (typeof valor === 'string' && valor && valor.slice(0, 10) !== this.fecha()) {
+      await this.autoguardado.ya();
       this.fecha.set(valor.slice(0, 10));
       this.elegidas.set([]);
       await this.cargarLista();
@@ -908,6 +1096,7 @@ export class CosechaPage implements OnInit {
     this.cerrarSelector();
     if (d === 'finca') {
       const antes = this.finca()?.id;
+      await this.autoguardado.ya();
       this.finca.set(ref);
       if (antes !== undefined && antes !== ref?.id) {
         this.elegidas.set([]);
@@ -941,6 +1130,8 @@ export class CosechaPage implements OnInit {
       return;
     }
     this.guardando.set(true);
+    this.cerrado = true;
+    this.autoguardado.cancelar();
     const guids: string[] = [];
     let corregidos = 0;
     try {
@@ -1001,6 +1192,7 @@ export class CosechaPage implements OnInit {
         } else {
           guid = await this.cola.enqueue('cosecha', payload, meta);
         }
+        await this.borradores.descartar('cosecha', [a]);
         guids.push(guid);
         // El mismo espejo local que el PM: una tarea cerrada no vuelve a la
         // lista aunque el envio siga pendiente.
