@@ -40,7 +40,14 @@
     </form>
 </div>
 
-<div id="output" style="margin: 20px;"></div>
+<div id="output" style="margin: 20px;">
+<?php if ($mostrarPivot) { // Precarga: pivotUI la reemplaza al llegar los datos ?>
+    <link rel="stylesheet" type="text/css" href="<?php echo base_url('assets/grocery_crud/themes/tablestrap4/css/espera.css') . '?v=' . @filemtime(FCPATH . 'assets/grocery_crud/themes/tablestrap4/css/espera.css'); ?>">
+    <div class="gc-espera-pivot" role="status" aria-label="Cargando datos">
+        <?php for ($i = 0; $i < 10; $i++) { ?><p><i class="gc-barra" style="width: <?php echo $i % 2 ? 80 : 95; ?>%; height: 18px"></i></p><?php } ?>
+    </div>
+<?php } ?>
+</div>
 
 <?php if($mostrarPivot) { ?>
 
@@ -53,6 +60,10 @@
             data: {
                 anno: '<?php echo $annoReporte?>',
                 semana: '<?php echo $semanaReporte?>'
+            },
+            timeout: 120000,
+            error: function () {
+                $("#output").html('<div class="alert alert-warning" role="alert">No se pudieron cargar los datos. Pulse Filtrar para intentarlo de nuevo.</div>');
             },
             success: function (response) {
                 $("#output").pivotUI(eval(response), {

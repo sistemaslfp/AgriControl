@@ -3,6 +3,7 @@
 	$this->set_css($this->default_theme_path.'/tablestrap4/css/pnotify.custom.min.css');
 	$this->set_css($this->default_theme_path.'/tablestrap4/css/datatables.min.css');
 	$this->set_css($this->default_theme_path.'/tablestrap4/extras/TableTools/media/css/TableTools.css');
+	$this->set_css($this->default_theme_path.'/tablestrap4/css/espera.css?v='.@filemtime(FCPATH.$this->default_theme_path.'/tablestrap4/css/espera.css'));
 	$this->set_js_lib($this->default_javascript_path.'/'.grocery_CRUD::JQUERY);
 
     if ($dialog_forms) {
@@ -95,12 +96,6 @@
 					<a role="button" class="add_button btn btn-dark" href="<?php echo $export_url?>">
 						<i class="fa fa-download"></i>
 						<?php echo $this->l('list_export');?>
-					</a>
-				<?php }?>
-				<?php if(!$unset_export){?>
-					<a role="button" class="add_button btn btn-dark" href="<?php echo $print_url?>">
-						<i class="fa fa-print"></i>
-						<?php echo $this->l('list_print');?>
 					</a>
 				<?php }?>
 			</div>

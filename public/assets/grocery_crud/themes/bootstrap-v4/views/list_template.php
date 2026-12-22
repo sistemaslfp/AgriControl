@@ -22,7 +22,6 @@
     $this->set_js_lib($this->default_theme_path.'/bootstrap-v4/js/jquery-plugins/gc-dropdown.min.js');
     $this->set_js_lib($this->default_theme_path.'/bootstrap-v4/js/jquery-plugins/gc-modal.min.js');
     $this->set_js_lib($this->default_theme_path.'/bootstrap-v4/js/jquery-plugins/bootstrap-growl.min.js');
-    $this->set_js_lib($this->default_theme_path.'/bootstrap-v4/js/jquery-plugins/jquery.print-this.js');
 
 
     //page js
@@ -122,15 +121,6 @@
                                         <div class="clear"></div>
                                     </a>
                                 <?php } ?>
-                                <?php if(!$unset_print) { ?>
-                                    <a class="btn btn-default btn-outline-dark t5 gc-print" data-url="<?php echo $print_url; ?>" href="javascript:;">
-                                        <i class="el el-print floatL t3"></i>
-                                        <span class="hidden-xs floatL l5">
-                                            <?php echo $this->l('list_print');?>
-                                        </span>
-                                        <div class="clear"></div>
-                                    </a>
-                                <?php }?>
                             </div>
                             <div class="clear"></div>
                         </div>

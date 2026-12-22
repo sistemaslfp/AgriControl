@@ -1,3 +1,7 @@
+<?php // Antes del contenido: al final de la pagina, el listado se veia primero sin estilos. ?>
+<?php foreach ($css_files as $file): ?>
+    <link type="text/css" rel="stylesheet" href="<?php echo $file; ?>" />
+<?php endforeach; ?>
 <!--<script>
     $(document).ready(function() {
     var table = $('.display').DataTable( {
@@ -49,6 +53,7 @@
                 <div style="clear:both;"></div>
                 <label>Hasta</label>
                 </div>
+                <?php if (!empty($data['filtros'])) { $this->load->view('Crud/_filtros', array('filtros' => $data['filtros'])); } ?>
                 <div style="float:left; display: inline; width:10%">
                     <button type="submit" style="min-height: 35px; margin: 0 5px; background-color: #1aa4de; color: white; padding: 4px 10px">
                         <i class="fa fa-filter"></i>
@@ -58,6 +63,7 @@
                     <!--<input type="submit" value="📑 Filtrar" style="min-height: 35px; margin: 0 5px; background-color: #1aa4de; color: white; padding: 4px 10px"/>--> 
                 </div>
     		</form>
+        <?php $this->load->view('Crud/_limite_fechas'); ?>
     	</div>
     	<!-- / PLY-HS00000001 - Filtro de reporte-->
     
@@ -67,7 +73,3 @@
         <script src="<?php echo $file; ?>"></script>
     <?php endforeach; ?>
 
-
-    <?php foreach($css_files as $file): ?>
-	<link type="text/css" rel="stylesheet" href="<?php echo $file; ?>" />
-    <?php endforeach; ?>
