@@ -28,11 +28,8 @@ class Postharvest extends Public_controller
     {
         $crud = new grocery_CRUD();
 
-        // Cualquier echo antes de render() rompe la exportacion: los headers del archivo ya no salen.
-        if (!in_array($crud->getState(), array('export', 'print'))) {
-            $this->load->helper('html');
-            echo link_tag('assets/hacks.css');
-        }
+        // Nunca con echo: saldria antes del <!DOCTYPE> y el navegador agranda la letra de la tabla.
+        $this->load->css('assets/hacks.css');
 
         //$crud->set_theme('tablestrap4_datefilter');
         $crud->set_theme('tablestrap4_datefilter');
@@ -55,25 +52,9 @@ class Postharvest extends Public_controller
 
         $this->_filtrarPorInicio($crud);
 
-        $group = $this->ion_auth->get_users_groups()->row()->id;
-
-
-        if ($group != 3) {
-            $crud->add_action('Presecado', '', 'admin/book', 'fa-book', array($this, 'preDryingButton'));
-            $crud->add_action('Fermentado', '', 'admin/book', 'fa-book', array($this, 'fermentationButton'));
-            $crud->add_action('Secado Sol', '', 'admin/book', 'fa-book', array($this, 'sundryingButton'));
-            $crud->add_action('Secado Máq.', '', 'admin/book', 'fa-book', array($this, 'machineDryingButton'));
-            $crud->add_action('Resultado', '', 'admin/book', 'fa-book', array($this, 'resultsButton'));
-
-            $crud->add_action('Calidad Fermentado', '', 'admin/book', 'fa-book', array($this, 'fermentationQualityButton'));
-            $crud->add_action('Calidad Secado Sol', '', 'admin/book', 'fa-book', array($this, 'sunDryingQualityButton'));
-            $crud->add_action('Calidad Secado Máquina', '', 'admin/book', 'fa-book', array($this, 'machineDryingQualityButton'));
-        }
-
-
-
         $crud->callback_column('rendimiento', array($this, 'formatPercentage'));
 
+        $this->_detalle($crud, acceso_puede('edita'));
 
         $output = $crud->render();
         $output->data = array('listadoFincas' => $this->fincas_model->getFincasCombobox());
@@ -87,11 +68,8 @@ class Postharvest extends Public_controller
     {
         $crud = new grocery_CRUD();
 
-        // Cualquier echo antes de render() rompe la exportacion: los headers del archivo ya no salen.
-        if (!in_array($crud->getState(), array('export', 'print'))) {
-            $this->load->helper('html');
-            echo link_tag('assets/hacks.css');
-        }
+        // Nunca con echo: saldria antes del <!DOCTYPE> y el navegador agranda la letra de la tabla.
+        $this->load->css('assets/hacks.css');
 
         //$crud->set_theme('tablestrap4_datefilter');
         $crud->set_theme('tablestrap4_datefilter');
@@ -106,11 +84,18 @@ class Postharvest extends Public_controller
 
         // $crud->set_relation('lot_number', 'z_postharvest_predrying', 'start_date');
         // $crud->set_relation('lot_number', 'z_postharvest_predrying', 'end_date');
-        // $crud->columns('numero_proceso', 'supervisor', 'fecha_pesaje', 'peso', 'peso_mallas', 'peso_fruta_neto', 'dias_presecado', 'dias_fermentado', 'dias_secado_sol', 'dias_secado_maquina', 'fecha_pesaje_final', 'peso_final', 'rendimiento');
-        $crud->display_as('numero_proceso', '#Proc.');
         $crud->order_by('fi_presecado', 'desc');
 
+        // Sin los id internos ni las columnas que la vista trae siempre vacias (good_perc...).
+        $columnas = $this->_columnasMaestro();
+        $crud->columns(array_keys($columnas));
+        foreach ($columnas as $campo => $titulo) {
+            $crud->display_as($campo, $titulo);
+        }
+        $crud->callback_column('rendimiento', array($this, '_rendimientoColumna'));
+
         $this->_filtrarPorInicio($crud);
+        $this->_detalle($crud);
 
         $output = $crud->render();
         $output->data = array('listadoFincas' => $this->fincas_model->getFincasCombobox());
@@ -125,7 +110,7 @@ class Postharvest extends Public_controller
     {
         $state = $crud->getState();
 
-        if ($state == 'export' || $state == 'print') {
+        if ($state == 'export') {
             $segmentos = $this->uri->segment_array();
             $valorDe = function ($clave) use ($segmentos) {
                 $i = array_search($clave, $segmentos, true);
@@ -136,7 +121,7 @@ class Postharvest extends Public_controller
             $finca = $valorDe('finca');
         } else {
             if (!$this->input->get('fechaDesde') || !$this->input->get('fechaHasta')) {
-                $_GET['fechaDesde'] = date('m/d/Y', strtotime('-1 year'));
+                $_GET['fechaDesde'] = date('m/d/Y', strtotime('-' . FECHAS_MAX_MESES . ' months'));
                 $_GET['fechaHasta'] = date('m/d/Y');
             }
             if (!isset($_GET['id_finca'])) {
@@ -176,6 +161,258 @@ class Postharvest extends Public_controller
                 . ' JOIN lfp_am a ON a.id = c.lfp_am_id'
                 . ' WHERE pcc.pc_proceso_id = vw_lfp_postharvest_rpt.id AND a.finca_id = ' . (int) $finca . ')', null, false);
         }
+    }
+
+    private function _columnasMaestro()
+    {
+        return array(
+            'numero_proceso' => '#Proc.',
+            'supervisor' => 'Supervisor',
+            'fecha_pesaje' => 'Fecha pesaje inicial',
+            'peso' => 'Peso lote (lb)',
+            'peso_mallas' => 'Peso mallas (lb)',
+            'peso_fruta_neto' => 'Peso neto fruta (lb)',
+            'comentarios_pesaje' => 'Comentarios pesaje',
+            'fi_presecado' => 'Inicio presecado',
+            'ff_presecado' => 'Fin presecado',
+            'dias_presecado' => 'Días presecado',
+            'comentarios_presecado' => 'Comentarios presecado',
+            'fi_fermentado' => 'Inicio fermentado',
+            'ff_fermentado' => 'Fin fermentado',
+            'dias_fermentado' => 'Días fermentado',
+            'comentarios_fermentado' => 'Comentarios fermentado',
+            'sample_date' => 'Fecha corte de grano',
+            'good' => 'Granos buenos',
+            'light' => 'Granos ligeros',
+            'violet' => 'Granos violeta',
+            'fi_secado_sol' => 'Inicio secado al sol',
+            'ff_secado_sol' => 'Fin secado al sol',
+            'dias_secado_sol' => 'Días secado al sol',
+            'comentarios_secado_sol' => 'Comentarios secado al sol',
+            'avg_sundrying_bean_moisture' => 'Humedad promedio sol (%)',
+            'sample_bean_count' => 'Granos en muestra sol',
+            'sundrying_bean_index_grams' => 'Índice de grano sol (g)',
+            'sundrying_percent_empty_beans' => 'Granos vacíos sol (%)',
+            'dias_secado_maquina' => 'Días secado a máquina',
+            'machinedrying_avg_bean_moisture' => 'Humedad promedio máquina (%)',
+            'machinedrying_sample_bean_count' => 'Granos en muestra máquina',
+            'machinedrying_bean_index_grams' => 'Índice de grano máquina (g)',
+            'machinedrying_percent_empty_beans' => 'Granos vacíos máquina (%)',
+            'fecha_pesaje_final' => 'Fecha pesaje final',
+            'peso_final' => 'Peso final (lb)',
+            'rendimiento' => 'Rendimiento'
+        );
+    }
+
+    public function _rendimientoColumna($value, $row)
+    {
+        return $value === null || $value === '' ? '' : $this->formatPercentage($value);
+    }
+
+    // Detalle de una partida ("Ver"): una fila por etapa o medicion, y solo las que
+    // tienen dato. Cada fila se cuelga de una columna real de la vista porque
+    // Grocery CRUD no admite campos inventados en "read".
+    private function _detalle($crud, $editar = false)
+    {
+        if ($crud->getState() != 'read') {
+            return;
+        }
+
+        $fila = $this->db->where('id', $crud->getStateInfo()->primary_key)->get('vw_lfp_postharvest_rpt')->row();
+
+        if (!$fila) {
+            return;
+        }
+
+        $detalle = $this->_filasDetalle($fila);
+        if ($editar) {
+            $detalle = $this->_conEditar($detalle, $fila);
+        }
+        $this->detalleValores = array();
+
+        foreach ($detalle as $campo => $dato) {
+            $crud->display_as($campo, $dato[0]);
+            $crud->callback_read_field($campo, array($this, '_detalleValor'));
+            $this->detalleValores[$campo] = $dato[1];
+        }
+
+        $crud->set_read_fields(array_keys($detalle));
+    }
+
+    // Boton Editar en cada etapa o medicion registrada. Los permisos y la hacienda
+    // los vuelve a exigir cada pantalla de edicion.
+    private function _conEditar($detalle, $f)
+    {
+        $pantallas = array(
+            'dias_presecado' => array('Predrying', $f->id_presecado),
+            'dias_fermentado' => array('Fermentation', $f->id_fermentado),
+            'good' => array('FermentationQuality', $f->id_calidad_fermentado),
+            'dias_secado_sol' => array('SunDrying', $f->id_secado_sol),
+            'avg_sundrying_bean_moisture' => array('DryingQuality', $f->id_calidad_secadosol),
+            'dias_secado_maquina' => array('MachineDrying', $f->id_secado_maquina),
+            'machinedrying_avg_bean_moisture' => array('DryingQuality', $f->id_calidad_secadomaquina),
+            'fecha_pesaje_final' => array('Results', $f->id_resultados)
+        );
+
+        foreach ($pantallas as $campo => $p) {
+            if (isset($detalle[$campo]) && $p[1]) {
+                $url = site_url('Postharvest/' . $p[0] . '/lot_number/' . (int) $f->id . '/edit/' . (int) $p[1]);
+                $detalle[$campo][1] .= ' <a href="' . $url . '" class="btn btn-xs btn-info" style="margin-left: 10px"'
+                    . ' aria-label="Editar ' . html_escape($detalle[$campo][0]) . '"><i class="fa fa-pencil"></i> Editar</a>';
+            }
+        }
+
+        return $detalle;
+    }
+
+    private $detalleValores = array();
+
+    public function _detalleValor($value, $primary_key, $field_info)
+    {
+        return $this->detalleValores[$field_info->name];
+    }
+
+    private function _filasDetalle($f)
+    {
+        $etapas = array();
+        foreach ($this->db->where('pc_proceso_id', $f->id)->get('pc_etapa')->result() as $e) {
+            $etapas[$e->etapa] = $e;
+        }
+
+        $fotos = array();
+        foreach ($this->db->where('pc_proceso_id', $f->id)->order_by('orden')->get('pc_foto')->result() as $foto) {
+            $fotos[$foto->etapa][] = $foto->archivo;
+        }
+
+        $proceso = $this->db->select('origen')->where('id', $f->id)->get('pc_proceso')->row();
+        $migrado = $proceso && $proceso->origen == 'migracion';
+
+        $filas = array(
+            'numero_proceso' => array('Proceso N.º', html_escape($f->numero_proceso)),
+            'supervisor' => array('Supervisor', html_escape($f->supervisor)),
+            'fecha_pesaje' => array('Pesaje inicial', $this->_fechaHora($f->fecha_pesaje)),
+            'peso' => array('Peso del lote', $this->_libras($f->peso)),
+            'peso_mallas' => array('Peso de las mallas', $this->_libras($f->peso_mallas)),
+            'peso_fruta_neto' => array('Peso neto de la fruta', $this->_libras($f->peso_fruta_neto)),
+            'comentarios_pesaje' => array('Comentarios del pesaje', html_escape($f->comentarios_pesaje)),
+            'dias_presecado' => array('Presecado', $this->_periodo($etapas, 'presecado')),
+            'comentarios_presecado' => array('Comentarios del presecado', html_escape($f->comentarios_presecado)),
+            'dias_fermentado' => array('Fermentado', $this->_periodo($etapas, 'fermentado')),
+            'comentarios_fermentado' => array('Comentarios del fermentado', html_escape($f->comentarios_fermentado)),
+            'good' => array('Corte de grano (fermentado)', $this->_corteDeGrano($f, $migrado)),
+            'fermentation_picture1' => array('Fotos del fermentado', $this->_fotosDe($fotos, 'fermentado')),
+            'dias_secado_sol' => array('Secado al sol', $this->_periodo($etapas, 'secado_sol')),
+            'comentarios_secado_sol' => array('Comentarios del secado al sol', html_escape($f->comentarios_secado_sol)),
+            'avg_sundrying_bean_moisture' => array('Calidad del secado al sol', $this->_calidadSecado(
+                $f->sundrying_sample_date, $f->avg_sundrying_bean_moisture, $f->sample_bean_count,
+                $f->sundrying_bean_index_grams, $f->sundrying_percent_empty_beans)),
+            'sundrying_picture1' => array('Fotos del secado al sol', $this->_fotosDe($fotos, 'secado_sol')),
+            'dias_secado_maquina' => array('Secado a máquina', $this->_periodo($etapas, 'secado_maq')),
+            'machinedrying_avg_bean_moisture' => array('Calidad del secado a máquina', $this->_calidadSecado(
+                $f->machinedrying_sample_date, $f->machinedrying_avg_bean_moisture, $f->machinedrying_sample_bean_count,
+                $f->machinedrying_bean_index_grams, $f->machinedrying_percent_empty_beans)),
+            'machinedrying_picture1' => array('Fotos del secado a máquina', $this->_fotosDe($fotos, 'secado_maq')),
+            'fecha_pesaje_final' => array('Pesaje final', $this->_fechaHora($f->fecha_pesaje_final)),
+            'peso_final' => array('Peso final', $this->_libras($f->peso_final)),
+            'rendimiento' => array('Rendimiento', $f->rendimiento === null ? ''
+                : number_format($f->rendimiento * 100, 2, ',', '.') . ' % (peso final / peso neto de la fruta)'),
+            'comentarios_pesaje_final' => array('Comentarios del pesaje final', html_escape($f->comentarios_pesaje_final))
+        );
+
+        $filas = array_filter($filas, function ($fila) {
+            return trim((string) $fila[1]) !== '';
+        });
+
+        // Se avisa lo que falta en una sola fila, en vez de dejar renglones vacios.
+        $faltan = array();
+        foreach (array('presecado' => 'Presecado', 'fermentado' => 'Fermentado', 'secado_sol' => 'Secado al sol',
+            'secado_maq' => 'Secado a máquina', 'resultado' => 'Pesaje final') as $etapa => $nombre) {
+            if (!isset($etapas[$etapa])) {
+                $faltan[] = $nombre;
+            }
+        }
+        if ($faltan) {
+            $filas['id'] = array('Etapas sin registro', implode(', ', $faltan));
+        }
+
+        return $filas;
+    }
+
+    private function _fechaHora($fecha)
+    {
+        return $fecha ? date('d/m/Y H:i', strtotime($fecha)) : '';
+    }
+
+    private function _libras($peso)
+    {
+        return $peso === null || $peso === '' ? '' : number_format($peso, 2, ',', '.') . ' lb';
+    }
+
+    private function _periodo($etapas, $etapa)
+    {
+        if (!isset($etapas[$etapa])) {
+            return '';
+        }
+
+        $inicio = $etapas[$etapa]->inicio;
+        $fin = $etapas[$etapa]->fin;
+
+        if (!$fin) {
+            return 'Inicio: ' . $this->_fechaHora($inicio) . ' (sin fecha de fin)';
+        }
+
+        // Dias de calendario, igual que dias_* en la vista.
+        $dias = (int) date_diff(date_create(substr($inicio, 0, 10)), date_create(substr($fin, 0, 10)))->format('%r%a');
+        $duracion = $dias == 0 ? 'mismo día' : $dias . ($dias == 1 ? ' día' : ' días');
+
+        return 'Inicio: ' . $this->_fechaHora($inicio) . ' &middot; Fin: ' . $this->_fechaHora($fin) . ' (' . $duracion . ')';
+    }
+
+    private function _corteDeGrano($f, $migrado)
+    {
+        if ($f->sample_date === null) {
+            return '';
+        }
+
+        // La app anterior guardo en "violeta" el mismo numero que en "buena" en todas las muestras.
+        $violeta = $migrado && $f->violet == $f->good ? 'por revisar (guardado igual que Buena: ' . (int) $f->violet . ')' : (int) $f->violet;
+
+        return 'Buena: ' . (int) $f->good . ' &middot; Ligera: ' . (int) $f->light . ' &middot; Violeta: ' . $violeta
+            . '<br>Muestra del ' . $this->_fechaHora($f->sample_date);
+    }
+
+    private function _calidadSecado($fecha, $humedad, $granos, $indice, $vacios)
+    {
+        if ($fecha === null) {
+            return '';
+        }
+
+        $datos = array('Humedad promedio: ' . number_format($humedad, 2, ',', '.') . ' %');
+        if ($granos !== null) {
+            $datos[] = 'Granos en la muestra: ' . (int) $granos;
+        }
+        if ($indice !== null) {
+            $datos[] = 'Índice de grano: ' . number_format($indice, 2, ',', '.') . ' g';
+        }
+        if ($vacios !== null) {
+            $datos[] = 'Granos vacíos: ' . number_format($vacios, 2, ',', '.') . ' %';
+        }
+
+        return implode(' &middot; ', $datos) . '<br>Muestra del ' . date('d/m/Y', strtotime($fecha));
+    }
+
+    private function _fotosDe($fotos, $etapa)
+    {
+        if (!isset($fotos[$etapa])) {
+            return '';
+        }
+
+        $enlaces = array();
+        foreach ($fotos[$etapa] as $i => $archivo) {
+            $enlaces[] = '<a href="' . html_escape(base_url('uploads/' . $archivo)) . '" target="_blank">Ver foto ' . ($i + 1) . '</a>';
+        }
+
+        return implode(' &middot; ', $enlaces);
     }
 
     public function _inicioProcesoColumna($value, $row)
@@ -551,138 +788,6 @@ class Postharvest extends Public_controller
     function formatPercentage($number)
     {
         return number_format($number * 100, 2) . '%';
-    }
-
-    function preDryingButton($primary_key, $row)
-    {
-        if ($row->id_presecado) {
-            $group = $this->ion_auth->get_users_groups()->row()->id;
-
-
-            if ($group == 3) {
-                return site_url('Postharvest/Predrying/lot_number/' . $row->id . '/read/' . $row->id_presecado);
-            }
-
-            if ($group != 1 && $group != 2) {
-                return site_url('Postharvest/Predrying/lot_number/' . $row->id . '/edit/' . $row->id_presecado);
-            }
-
-        } else {
-            return site_url('Postharvest/#');
-        }
-    }
-
-    function fermentationButton($primary_key, $row)
-    {
-        if ($row->id_fermentado) {
-            $group = $this->ion_auth->get_users_groups()->row()->id;
-
-
-            if ($group == 3) {
-                return site_url('Postharvest/Fermentation/lot_number/' . $row->id . '/read/' . $row->id_fermentado);
-            }
-
-            if ($group != 1 && $group != 2) {
-                return site_url('Postharvest/Fermentation/lot_number/' . $row->id . '/edit/' . $row->id_fermentado);
-            }
-
-        } else {
-            return site_url('Postharvest/#');
-        }
-    }
-
-    function sundryingButton($primary_key, $row)
-    {
-        if ($row->id_secado_sol) {
-            $group = $this->ion_auth->get_users_groups()->row()->id;
-
-
-            if ($group == 3) {
-                return site_url('Postharvest/SunDrying/lot_number/' . $row->id . '/read/' . $row->id_secado_sol);
-            }
-
-            if ($group != 1 && $group != 2) {
-                return site_url('Postharvest/SunDrying/lot_number/' . $row->id . '/edit/' . $row->id_secado_sol);
-            }
-
-        } else {
-            return site_url('Postharvest/#');
-        }
-    }
-
-    function machineDryingButton($primary_key, $row)
-    {
-        if ($row->id_secado_maquina) {
-            $group = $this->ion_auth->get_users_groups()->row()->id;
-
-
-            if ($group == 3) {
-                return site_url('Postharvest/MachineDrying/lot_number/' . $row->id . '/read/' . $row->id_secado_maquina);
-            }
-
-            if ($group != 1 && $group != 2) {
-                return site_url('Postharvest/MachineDrying/lot_number/' . $row->id . '/edit/' . $row->id_secado_maquina);
-            }
-
-        } else {
-            return site_url('Postharvest/#');
-        }
-    }
-
-    function resultsButton($primary_key, $row)
-    {
-        if ($row->id_resultados) {
-            $group = $this->ion_auth->get_users_groups()->row()->id;
-
-
-            if ($group == 3) {
-                return site_url('Postharvest/Results/lot_number/' . $row->id . '/read/' . $row->id_resultados);
-            }
-
-            if ($group != 1 && $group != 2) {
-                return site_url('Postharvest/Results/lot_number/' . $row->id . '/edit/' . $row->id_resultados);
-            }
-
-        } else {
-            return site_url('Postharvest/#');
-        }
-    }
-
-    function fermentationQualityButton($primary_key, $row)
-    {
-        if ($row->id_calidad_fermentado) {
-            $group = $this->ion_auth->get_users_groups()->row()->id;
-
-
-            if ($group == 3) {
-                return site_url('Postharvest/FermentationQuality/lot_number/' . $row->id . '/read/' . $row->id_calidad_fermentado);
-            }
-
-            if ($group != 1 && $group != 2) {
-                return site_url('Postharvest/FermentationQuality/lot_number/' . $row->id . '/edit/' . $row->id_calidad_fermentado);
-            }
-
-        } else {
-            return site_url('Postharvest/#');
-        }
-    }
-
-    function sunDryingQualityButton($primary_key, $row)
-    {
-        if ($row->id_calidad_secadosol) {
-            return site_url('Postharvest/DryingQuality/lot_number/' . $row->id . '/edit/' . $row->id_calidad_secadosol);
-        } else {
-            return site_url('Postharvest/#');
-        }
-    }
-
-    function machineDryingQualityButton($primary_key, $row)
-    {
-        if ($row->id_calidad_secadomaquina) {
-            return site_url('Postharvest/DryingQuality/lot_number/' . $row->id . '/edit/' . $row->id_calidad_secadomaquina);
-        } else {
-            return site_url('Postharvest/#');
-        }
     }
 
 }
