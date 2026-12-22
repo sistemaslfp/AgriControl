@@ -12,8 +12,9 @@ class MY_Controller extends CI_Controller {
 		  redirect('auth/login');
 		}
 
-		$this->load->helper(array('acceso', 'alertas'));
+		$this->load->helper(array('acceso', 'alertas', 'fechas', 'filtros'));
 		acceso_forzar_parametros();
+		fechas_limitar_parametros();
 		alerta_bd_en_escritura();
 
 		$this->_init();
