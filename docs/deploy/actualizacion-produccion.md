@@ -130,6 +130,14 @@ no hay script que automatice esto — es manual hasta que se decida armar uno.
   superados están en `docs/db/migrations/_historico/` como referencia — **no
   se vuelven a correr**, la carpeta existe para explicar cómo se llegó al
   estado actual, no como pasos pendientes.
+- **Antes de subir el código de los filtros** (2026-12-22) debe estar corrida
+  `12-filtros-reportes.sql`: sin ella, AM y Reporte de pago fallan por columnas
+  inexistentes.
+- **La precarga de listados** (2026-12-22) sí toca Grocery CRUD: copiar juntos
+  `application/libraries/Grocery_CRUD.php`, `application/views/Crud/`,
+  `application/views/themes/admin/AM/base.php`, `public/assets/themes/admin/mobile/` y
+  los temas `tablestrap4` y `tablestrap4_datefilter` de
+  `public/assets/grocery_crud/themes/`. A medias, los listados no cargan.
 - **No hay herramienta de control de versiones de esquema** (no hay Phinx ni
   equivalente): este repo no lleva registro automático de qué migración ya
   corrió contra qué base. Hasta que exista, anotar a mano en este documento

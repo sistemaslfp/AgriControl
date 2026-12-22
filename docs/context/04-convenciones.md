@@ -73,7 +73,20 @@ código nuevo usa `acceso_puede()`.
 - Cargan dentro del layout: no llevan `<html>` ni `<head>`.
 - Si son un formulario o un detalle, llevan arriba un botón
   `← Volver a …` (`btn btn-secondary`, `fa fa-arrow-left`) a la sección
-  general. Grocery CRUD ya trae el suyo.
+  general.
+- **El menú sale de un solo lugar**: `movil_menu()` en `helpers/movil_helper.php`
+  arma el del teléfono y el lateral de escritorio (Pagos, Campo, Poscosecha,
+  Maestros, Administración). Una pantalla nueva se agrega solo ahí.
+- **Las etapas de poscosecha se editan desde el detalle de la partida**
+  (`Postharvest/index/read/N`, `_conEditar()`), con `acceso_puede('edita')`; el
+  listado solo lleva "Ver". Guardar, Cancelar y Volver regresan a la partida.
+- **En escritorio el Volver sale solo** en todo detalle o formulario que cuelgue
+  de una opción del menú (también los de Grocery CRUD), con los mismos filtros
+  del listado: `menu_estado()` en `helpers/movil_helper.php` +
+  `assets/themes/admin/volver.js`. Las vistas que ya traen uno propio se
+  exceptúan en `menu_estado()`. Una pantalla cuya ruta no empieza como la de su
+  opción del menú se agrega a los alias de `menu_uri()`; con eso también queda
+  marcada en el menú lateral.
 - Mensajes al usuario con `alerta_flash('exito'|'error', $msg)` +
   `redirect()`.
 
@@ -83,6 +96,9 @@ código nuevo usa `acceso_puede()`.
 |---|---|
 | Vista SQL | `$crud->set_primary_key('col')` + `unset_add/edit/delete` |
 | Filtro por rango de fechas | `set_theme('tablestrap4_datefilter')` |
+| Límite de 6 meses por consulta | `helpers/fechas_helper.php` (`FECHAS_MAX_MESES`); una pantalla nueva con Desde/Hasta se agrega a `$con_rango` e incluye `Crud/_limite_fechas` |
+| Filtros de 1 a n (Supervisor, Lote, Módulo, Estado, Subtarea) | `helpers/filtros_helper.php`: declarar la pantalla en `filtros_pantalla()`, llamar `filtros_aplicar($crud, 'x')` antes de `render()` y pasar `$data['filtros'] = filtros_datos('x', $crud)`. Web y móvil comparten `Crud/_filtros` |
+| Precarga de listados | Automática en `tablestrap4` y `tablestrap4_datefilter`: la página sale sin filas (`views/list_espera.php`) y las pide a la misma URL con `gc_datos=1`, así que el controlador corre dos veces por visita. `gc_completo=1` trae todo junto (sin JavaScript, o para depurar). Una vista nueva imprime `$css_files` **antes** de `$output` |
 | Multiselect desde otra tabla | `$crud->field_type('modulos','multiselect',$array)` |
 | Normalizar antes de guardar | `callback_before_insert` / `_update` |
 | Columna calculada | `callback_column('col', array($this,'_callback_column_x'))` |
