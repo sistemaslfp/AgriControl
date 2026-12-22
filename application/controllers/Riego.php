@@ -66,7 +66,7 @@ class Riego extends Public_controller
 
 			$state = $crud->getState();
 
-			if ($state == 'export' || $state == 'print') {
+			if ($state == 'export') {
 
 				if ($this->uri->segment(4) === "fechaDesde") {
 					$crud->where('fecha_proceso >=', $this->_fechaSql($this->uri->segment(5)));
@@ -76,7 +76,7 @@ class Riego extends Public_controller
 					$crud->where('fecha_proceso <', $this->_diaSiguiente($this->uri->segment(7)));
 				}
 
-				if ($this->uri->segment(8) === "id_finca") {
+				if (in_array($this->uri->segment(8), array("finca", "id_finca"), true)) {
 					$crud->where('lfp_riego.finca_id', (int) $this->uri->segment(9));
 				}
 
@@ -92,6 +92,8 @@ class Riego extends Public_controller
 					$crud->where('lfp_riego.finca_id', (int) $filtro_finca_pm);
 				}
 			}
+
+			filtros_aplicar($crud, 'riego');
 
 			$crud->set_relation('supervisor_id', 'z_personal', 'nombre');
 			$crud->set_relation('finca_id', 'z_finca', 'nombre');
@@ -121,6 +123,7 @@ class Riego extends Public_controller
 			$output = $crud->render();
 
 			$data['listadoFincas'] = $this->fincas_model->getFincasCombobox();
+			$data['filtros'] = filtros_datos('riego', $crud);
 
 			$output->data = $data;
 

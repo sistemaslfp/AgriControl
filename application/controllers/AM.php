@@ -64,7 +64,8 @@ class AM extends Public_controller {
             if($this->uri->segment(4) === "fecha") {
                 $filtro_fecha_am = $this->uri->segment(5);
             } else {
-                $filtro_fecha_am = date("Y-m-d", strtotime($filtro_fecha_am) );
+                // Sin fecha (el enlace del menu) se buscaba en 1970 y salia vacio.
+                $filtro_fecha_am = date("Y-m-d");
                 $filtro_fecha_am = strval($filtro_fecha_am);
                 // $crud->where('fecha', $filtro_fecha_am);       
             }
@@ -72,7 +73,7 @@ class AM extends Public_controller {
                 
         $state = $crud->getState();
 
-        if ($state == 'export' || $state == 'print') {
+        if ($state == 'export') {
             
             if ($this->uri->segment(4) === "fechaDesde") {
                 $reportDate = $this->uri->segment(5);
@@ -99,11 +100,13 @@ class AM extends Public_controller {
         }
 
         acceso_crud($crud, 'vw_lfp_reporte_am_base', '{t}.id_finca = {f}', 'operario');
+        filtros_aplicar($crud, 'am');
 
         $output = $crud->render();
 
         $data_view['title'] = 'Reporte AM';
         $data['listadoFincas'] = $this->fincas_model->getFincasCombobox();
+        $data['filtros'] = filtros_datos('am', $crud);
         
         $output->data = $data;
         

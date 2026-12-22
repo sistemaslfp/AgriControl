@@ -3,6 +3,9 @@
 
 class PM extends Public_controller
 {
+    private $_pmModulos = array();
+    private $_pmFincas = array();
+
 
     public function __construct()
     {
@@ -57,7 +60,6 @@ class PM extends Public_controller
             $crud->unset_delete();
             $crud->unset_read();
             // $crud->unset_export();
-            // $crud->unset_print();
             $this->config->load('grocery_crud');
             $this->config->set_item('default_per_page', '1000000');
 
@@ -86,8 +88,9 @@ class PM extends Public_controller
             $dateFrom = $this->input->get('fechaDesde');
             $dateTo = $this->input->get('fechaHasta');
 
-            $dateFrom = date("Y-m-d", strtotime($dateFrom));
-            $dateTo = date("Y-m-d", strtotime($dateTo));
+            // Sin fechas (el enlace del menu) se buscaba en 1970 y salia vacio.
+            $dateFrom = $this->_fechaFiltro($dateFrom);
+            $dateTo = $this->_fechaFiltro($dateTo);
 
             $dateFrom = strval($dateFrom);
             $dateTo = strval($dateTo);
@@ -105,7 +108,7 @@ class PM extends Public_controller
 
             $state = $crud->getState();
 
-            if ($state == 'export' || $state == 'print') {
+            if ($state == 'export') {
 
                 if ($this->uri->segment(4) === "fechaDesde") {
                     $reportDateFrom = $this->uri->segment(5);
@@ -146,10 +149,12 @@ class PM extends Public_controller
             $crud->field_type('modulo', 'multiselect', $modulos_multiselect);
 
             acceso_crud($crud, $currentTable, '{t}.id_finca = {f}', 'cedula');
+            filtros_aplicar($crud, 'pagos');
 
             $output = $crud->render();
 
             $data['listadoFincas'] = $this->fincas_model->getFincasCombobox();
+            $data['filtros'] = filtros_datos('pagos', $crud);
 
             $output->data = $data;
 
@@ -185,7 +190,7 @@ class PM extends Public_controller
 
             $state = $crud->getState();
 
-            if (in_array($state, array('export', 'print', 'list', 'add'))) {
+            if (in_array($state, array('export', 'list', 'add'))) {
                 redirect('PM/listarPM');
             }
 
@@ -269,7 +274,7 @@ class PM extends Public_controller
     //             $crud->unset_add();
     //         }
 
-    //         if ($state == 'export' || $state == 'print') {
+    //         if ($state == 'export') {
 
     //             if ($this->uri->segment(4) === "fechaDesde") {
     //                 $reportDateFrom = $this->uri->segment(5);
@@ -359,7 +364,9 @@ class PM extends Public_controller
             $this->load->library('form_validation');
             $crud = new grocery_CRUD($this);
 
-            $crud->set_theme('tablestrap4');
+            // El listado usa el tema que pasa fechas y finca a Exportar/Imprimir;
+            // el formulario de alta sigue con el suyo.
+            $crud->set_theme(in_array($crud->getState(), array('list', 'success')) ? 'tablestrap4_datefilter' : 'tablestrap4');
             $crud->set_table('lfp_am');
             $crud->set_subject('PM');
 
@@ -401,25 +408,26 @@ class PM extends Public_controller
                 $crud->callback_add_field('hora_cierre', array($this, '_campoHoraCierre'));
             }
 
+            filtros_aplicar($crud, 'pm');
+
             // Una fila de lfp_am sin cierre es una programacion AM, no un PM.
             $crud->where('cierre_guid IS NOT NULL', null, false);
             $crud->where("COALESCE(cierre_origen, '') <> 'anulada'", null, false);
 
-            if ($state == 'export' || $state == 'print') {
-                if ($this->uri->segment(4) === "fechaDesde") {
-                    $crud->where('fecha_proceso >=', $this->_fechaSql($this->uri->segment(5)));
-                }
-
-                if ($this->uri->segment(6) === "fechaHasta") {
-                    $crud->where('fecha_proceso <', $this->_diaSiguiente($this->uri->segment(7)));
-                }
+            if ($state == 'export') {
+                $desde = $this->uri->segment(4) === "fechaDesde" ? $this->uri->segment(5) : null;
+                $hasta = $this->uri->segment(6) === "fechaHasta" ? $this->uri->segment(7) : null;
+                $crud->where('fecha_proceso >=', $this->_fechaFiltro($desde));
+                $crud->where('fecha_proceso <', $this->_diaSiguiente($this->_fechaFiltro($hasta)));
 
                 if ($this->uri->segment(8) === "finca") {
                     $crud->where('lfp_am.finca_id', (int) $this->uri->segment(9));
                 }
             } else {
-                $crud->where('fecha_proceso >=', $this->_fechaSql($this->input->get('fechaDesde')));
-                $crud->where('fecha_proceso <', $this->_diaSiguiente($this->input->get('fechaHasta')));
+                // Sin fechas se filtraba desde 1970: traia todo el historico y PHP
+                // se quedaba sin memoria (500 o tabla suelta sin plantilla).
+                $crud->where('fecha_proceso >=', $this->_fechaFiltro($this->input->get('fechaDesde')));
+                $crud->where('fecha_proceso <', $this->_diaSiguiente($this->_fechaFiltro($this->input->get('fechaHasta'))));
 
                 $filtro_finca_pm = $this->input->get('id_finca');
                 if (isset($filtro_finca_pm) && $filtro_finca_pm > 0) {
@@ -432,6 +440,7 @@ class PM extends Public_controller
             $output = $crud->render();
 
             $data['listadoFincas'] = $this->fincas_model->getFincasCombobox();
+            $data['filtros'] = filtros_datos('pm', $crud);
 
             $output->data = $data;
 
@@ -499,6 +508,76 @@ class PM extends Public_controller
         }
 
         $crud->field_type('modulos', 'multiselect', $modulos_multiselect);
+
+        // En el listado no se repite la finca que la fila ya muestra en "Finca"
+        // (ni el lote en Modulos). Los lotes 1-3 existen en las dos haciendas y hay
+        // filas con lote de otra finca: solo se acorta cuando la finca coincide.
+        // Exportar y los formularios siguen con el nombre completo.
+        if (in_array($crud->getState(), array('list', 'success', 'ajax_list', 'ajax_list_info'), true)) {
+            $this->_pmModulos = $modulos_multiselect;
+            $this->_pmFincas = array();
+            foreach ($this->db->select('id, nombre')->get('z_finca')->result() as $f) {
+                $this->_pmFincas[(int) $f->id] = $f->nombre;
+            }
+            $crud->callback_column($this->_pmCampoLote(), array($this, '_columnaLote'));
+            $crud->callback_column('modulos', array($this, '_columnaModulos'));
+        }
+    }
+
+    // Grocery nombra asi la columna que muestra el texto de una relacion.
+    private function _pmCampoLote()
+    {
+        return 's' . substr(md5('lote_id'), 0, 8);
+    }
+
+    private function _pmFincaFila($row)
+    {
+        $id = isset($row->finca_id) ? (int) $row->finca_id : 0;
+        return isset($this->_pmFincas[$id]) ? $this->_pmFincas[$id] : '';
+    }
+
+    // Quita "<prefijo> - " del inicio del texto; devuelve null si no lo tiene.
+    private function _sinPrefijo($texto, $prefijo)
+    {
+        $prefijo = (string) $prefijo;
+        if ($prefijo !== '' && strpos((string) $texto, $prefijo . ' - ') === 0) {
+            return (string) substr($texto, strlen($prefijo) + 3);
+        }
+        return null;
+    }
+
+    public function _columnaLote($value, $row)
+    {
+        $corto = $this->_sinPrefijo($value, $this->_pmFincaFila($row));
+        return $corto !== null ? $corto : $value;
+    }
+
+    public function _columnaModulos($value, $row)
+    {
+        if ($value === null || $value === '') {
+            return '';
+        }
+        $finca = $this->_pmFincaFila($row);
+        $campo = $this->_pmCampoLote();
+        $lote = isset($row->$campo) ? (string) $row->$campo : '';
+        $sinFinca = $this->_sinPrefijo($lote, $finca);
+        if ($sinFinca !== null) {
+            $lote = $sinFinca;
+        }
+
+        $partes = array();
+        foreach (explode(',', $value) as $id) {
+            $id = trim($id);
+            $texto = isset($this->_pmModulos[$id]) ? $this->_pmModulos[$id] : $id;
+            $corto = $this->_sinPrefijo($texto, $finca);
+            if ($corto !== null) {
+                $masCorto = $this->_sinPrefijo($corto, $lote);
+                $texto = $masCorto !== null ? $masCorto : $corto;
+            }
+            $partes[] = $texto;
+        }
+        // Con espacio tras la coma la lista puede partirse en varias lineas.
+        return implode(', ', $partes);
     }
 
     public function _campoFechaInicio($value, $primary_key = null)
@@ -649,9 +728,12 @@ class PM extends Public_controller
         return ($valor === '' || $ts === false) ? null : date('Y-m-d H:i:s', $ts);
     }
 
-    private function _fechaSql($valor)
+    // Fecha de un filtro; vacia o invalida vale hoy, igual que lo que muestra el formulario.
+    private function _fechaFiltro($valor)
     {
-        return date('Y-m-d', strtotime((string) $valor));
+        $ts = strtotime((string) $valor);
+
+        return $ts === false ? date('Y-m-d') : date('Y-m-d', $ts);
     }
 
     private function _diaSiguiente($valor)

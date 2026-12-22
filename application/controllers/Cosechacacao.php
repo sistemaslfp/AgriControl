@@ -86,7 +86,7 @@ class Cosechacacao extends Public_controller
 
 			$state = $crud->getState();
 
-			if ($state == 'export' || $state == 'print') {
+			if ($state == 'export') {
 
 				if ($this->uri->segment(4) === "fechaDesde") {
 					$crud->where('fecha >=', $this->_fechaSql($this->uri->segment(5)));
@@ -96,7 +96,7 @@ class Cosechacacao extends Public_controller
 					$crud->where('fecha <', $this->_diaSiguiente($this->uri->segment(7)));
 				}
 
-				if ($this->uri->segment(8) === "id_finca") {
+				if (in_array($this->uri->segment(8), array("finca", "id_finca"), true)) {
 					$crud->where('finca_id', (int) $this->uri->segment(9));
 				}
 
@@ -114,10 +114,12 @@ class Cosechacacao extends Public_controller
 			}
 
 			acceso_crud($crud, 'vw_lfp_cosecha_modulo', '{t}.finca_id = {f}');
+			filtros_aplicar($crud, 'cosecha');
 
 			$output = $crud->render();
 
 			$data['listadoFincas'] = $this->fincas_model->getFincasCombobox();
+			$data['filtros'] = filtros_datos('cosecha', $crud);
 
 			$output->data = $data;
 
@@ -268,10 +270,10 @@ class Cosechacacao extends Public_controller
 
 			/* #endregion */
 
-			/* #region Print & Export filter */
+			/* #region Export filter */
 			$state = $crud->getState();
 
-			if ($state == 'export' || $state == 'print') {
+			if ($state == 'export') {
 
 				if ($this->uri->segment(4) === "fechaDesde") {
 					$reportDateFrom = $this->uri->segment(5);
@@ -304,10 +306,12 @@ class Cosechacacao extends Public_controller
 			// $crud->callback_column('jornales', array($this, '_sumWageColumn_callback'));
 
 			acceso_crud($crud, $currentTable, '{t}.finca = {f}');
+			filtros_aplicar($crud, 'jornales');
 
 			$output = $crud->render();
 
 			$data['listadoFincas'] = $this->fincas_model->getFincasCombobox();
+			$data['filtros'] = filtros_datos('jornales', $crud);
 
 			$output->data = $data;
 
