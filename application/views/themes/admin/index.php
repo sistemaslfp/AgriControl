@@ -84,6 +84,11 @@
     .alerta-web, #infoMessage:not(:empty) { border-radius: 4px; padding: 10px 15px; margin: 10px 0 15px; font-size: 14px; border: 1px solid #ebccd1; background: #f2dede; color: #a94442; }
     .alerta-web.exito, #infoMessage.exito:not(:empty) { border-color: #d6e9c6; background: #dff0d8; color: #3c763d; }
     .alerta-web p, #infoMessage p { margin: 0; }
+    .volver-web { margin: 0; padding: 10px 10px 0; }
+    /* El filtro es del listado: en un detalle o formulario no filtra nada. */
+    .es-detalle div:has(> #amForm) { display: none !important; }
+    #sidebar-menu .child_menu > li.current-page { background: rgba(26, 187, 156, .14); }
+    #sidebar-menu .child_menu > li.current-page > a { font-weight: 700; }
     .alerta-web p + p, #infoMessage p + p { margin-top: 4px; }
   </style>
   <script>
@@ -149,75 +154,33 @@
 
           <br />
 
+          <?php
+          // Opcion activa del menu: tambien en detalles y formularios (movil_helper.php).
+          get_instance()->load->helper('movil');
+          $menu = menu_estado($data_template['acceso']);
+          // Grupos y opciones salen de movil_menu(): el mismo menu en web y telefono.
+          $bloques = array('Reportes' => array(), 'Configuración' => array());
+          foreach (movil_menu($data_template['acceso']) as $s) {
+            $bloques[in_array($s['id'], array('maestros', 'admin'), true) ? 'Configuración' : 'Reportes'][] = $s;
+          }
+          ?>
           <!-- sidebar menu -->
           <div id="sidebar-menu" class="main_menu_side hidden-print main_menu">
+            <?php foreach (array_filter($bloques) as $bloque => $grupos) { ?>
             <div class="menu_section">
-              <h3>Reportes</h3>
+              <h3><?= $bloque ?></h3>
               <ul class="nav side-menu">
-                <li><a><i class="fa fa-dashboard"></i> Tablero de control <span class="fa fa-chevron-down"></span></a>
-                  <ul class="nav child_menu">
-                    <li><a href="<?php echo site_url('PM/reportePagos') ?>">Reporte de pago</a></li>
-                    <?php if ($data_template['acceso']['edita']) { ?>
-                      <li><a href="<?php echo site_url('PM/editarPM') ?>">📝 Editar reportes de pago</a></li>
-                      <li><a href="<?php echo site_url('Operations/PM/PaymentAdjustment') ?>">💲 Registrar Ajustes de pago</a></li>
-                      <li><a href="<?php echo site_url('Operations/PM/PaymentAdjustment/listAdjustments') ?>">📄 Ver Ajustes de pago</a></li>
+                <?php foreach ($grupos as $g) { $abierto = $menu['grupo'] === $g['id']; ?>
+                <li<?= $abierto ? ' class="active"' : '' ?>><a><i class="fa <?= $g['icono'] ?>"></i> <?= $g['titulo'] ?> <span class="fa fa-chevron-down"></span></a>
+                  <ul class="nav child_menu"<?= $abierto ? ' style="display: block"' : '' ?>>
+                    <?php foreach ($g['items'] as $it) { ?>
+                    <li<?= $menu['ruta'] === strtolower($it[0]) ? ' class="current-page"' : '' ?>><a href="<?= site_url($it[0]) ?>"><?= $it[1] ?></a></li>
                     <?php } ?>
-                    <li><a href="<?php echo site_url('AM') ?>">Reporte de labores </a></li>
-                    <li><a href="<?php echo base_url('AM/pivotlabores'); ?>">Pivot labores </a></li>
-                    <li><a href="<?php echo site_url('Historiatarifas') ?>">Historial de Tarifas</a></li>
-                    <li><a href="<?php echo site_url('Cosechacacao') ?>">Reporte de Cosecha</a></li>
-                    <li><a href="<?php echo base_url('Cosechacacao/Resumen'); ?>">Resumen Jornales</a></li>
-                    <li><a href="<?php echo site_url('Riego') ?>">Reporte de Riego</a></li>
-                    <li><a href="<?php echo site_url('Postharvest') ?>">Datos Poscosecha</a></li>
-                    <li><a href="<?php echo site_url('Postharvest/Master') ?>">Reporte Maestro</a></li>
                   </ul>
                 </li>
+                <?php } ?>
               </ul>
             </div>
-            <?php if ($data_template['acceso']['maestras']) { $global = $data_template['acceso']['admin_global']; ?>
-              <div class="menu_section">
-                <h3>Maestros</h3>
-                <ul class="nav side-menu">
-                  <li><a><i class="fa fa-table"></i> Tablas maestras <span class="fa fa-chevron-down"></span></a>
-                    <ul class="nav child_menu">
-                      <li><a href="<?php echo site_url('Personal') ?>">Personal </a></li>
-                      <li><a href="<?php echo site_url('Personal/roles') ?>">Roles </a></li>
-                      <li><a href="<?php echo site_url('Personal/estado') ?>">Estado </a></li>
-                      <?php if ($global) { ?>
-                      <li><a href="<?php echo site_url('Tarea') ?>">Tareas </a></li>
-                      <?php } ?>
-                      <li><a href="<?php echo site_url('Subtarea') ?>">Subtareas </a></li>
-                      <?php if ($global) { ?>
-                      <li><a href="<?php echo site_url('PmCostGroup') ?>">Grupos de costo</a></li>
-                      <?php } ?>
-                      <li><a href="<?php echo site_url('Subtarea/tipoPago') ?>">Tipo de Pago</a></li>
-                      <li><a href="<?php echo site_url('Subtarea/unidadlabor') ?>">Unidades de labor</a></li>
-                      <?php if ($global) { ?>
-                      <li><a href="<?php echo site_url('Finca') ?>">Fincas</a></li>
-                      <?php } ?>
-                      <li><a href="<?php echo site_url('Lote') ?>">Lotes</a></li>
-                      <li><a href="<?php echo site_url('Modulo') ?>">M&oacute;dulos</a></li>
-                      <?php if ($global) { ?>
-                      <li><a href="<?php echo site_url('Cultivos') ?>">Cultivos</a></li>
-                      <?php } ?>
-                      <li><a href="<?php echo site_url('Operations/PM/PaymentAdjustment/rateConversion') ?>">Factor Conversión Pagos</a></li>
-                    </ul>
-                  </li>
-                </ul>
-              </div>
-            <?php } ?>
-
-            <?php if ($data_template['acceso']['admin_global']) { ?>
-              <div class="menu_section">
-                <h3>Administrador</h3>
-                <ul class="nav side-menu">
-                  <li><a><i class="fa fa-wrench"></i> Configuraci&oacute;n <span class="fa fa-chevron-down"></span></a>
-                    <ul class="nav child_menu">
-                      <li><a href="<?php echo site_url('Auth') ?>">Usuarios </a></li>
-                    </ul>
-                  </li>
-                </ul>
-              </div>
             <?php } ?>
           </div>
           <!-- /sidebar menu -->
@@ -300,13 +263,17 @@
       <!-- /top navigation -->
 
       <!-- page content -->
-      <div class="right_col" role="main">
+      <div class="right_col<?= $menu['volver'] ? ' es-detalle' : '' ?>" role="main">
         <?php $CI =& get_instance(); ?>
         <?php if ($CI->session->flashdata('alerta_error')) { ?>
           <div class="alerta-web"><?= htmlspecialchars($CI->session->flashdata('alerta_error'), ENT_QUOTES, 'UTF-8') ?></div>
         <?php } ?>
         <?php if ($CI->session->flashdata('alerta_exito')) { ?>
           <div class="alerta-web exito"><?= htmlspecialchars($CI->session->flashdata('alerta_exito'), ENT_QUOTES, 'UTF-8') ?></div>
+        <?php } ?>
+        <?php if ($menu['volver']) { ?>
+          <p class="volver-web"><a href="<?= $menu['url'] ?>" class="btn btn-default" data-volver><i class="fa fa-arrow-left"></i>
+            <?= htmlspecialchars($menu['texto'], ENT_QUOTES, 'UTF-8') ?></a></p>
         <?php } ?>
         <?php echo $output; ?>
       </div>
@@ -346,6 +313,11 @@
   <script src="<?php echo base_url(); ?>assets/themes/admin/vendors/moment/min/moment.min.js"></script>
   <script
     src="<?php echo base_url(); ?>assets/themes/admin/vendors/bootstrap-daterangepicker/daterangepicker.js"></script>
+
+  <?php if ($menu['ruta'] !== '') { ?>
+  <script>window.MENU = <?= json_encode($menu, JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script>
+  <script src="<?= base_url('assets/themes/admin/volver.js') . '?v=' . @filemtime(FCPATH . 'assets/themes/admin/volver.js') ?>"></script>
+  <?php } ?>
 
   <!-- Custom Theme Scripts -->
   <script src="<?php echo base_url(); ?>assets/themes/admin/build/js/custom.min.js"></script>

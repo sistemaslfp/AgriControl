@@ -48,7 +48,7 @@ $(function() {
                             if (data.success) {
                                 if (save_and_close) {
                                     if ($('#save-and-go-back-button').closest('.ui-dialog').length === 0) {
-                                        window.location = data.success_list_url;
+                                        window.location = window.volverGuardado ? window.volverGuardado(data) : data.success_list_url;
                                     } else {
                                         $(".ui-dialog-content").dialog("close");
                                         new PNotify({

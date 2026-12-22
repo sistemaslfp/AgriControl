@@ -40,6 +40,11 @@ class Auth extends CI_Controller
 
 
 		$this->output->set_template('admin/index', $data_template);
+		// Igual que Public_Controller: en el telefono, la plantilla movil.
+		$this->load->library('user_agent');
+		if ($this->agent->is_mobile()) {
+			$this->output->set_template('admin/index_mobile', $data_template);
+		}
 
 		$this->load->js('assets/themes/default/js/jquery-1.9.1.min.js');
 		$this->load->js('assets/themes/default/hero_files/bootstrap-transition.js');

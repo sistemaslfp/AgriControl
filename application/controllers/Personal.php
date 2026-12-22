@@ -52,11 +52,9 @@ class Personal extends Public_controller {
 
 			$crud->order_by('nombre');
 			
+			// En el telefono la plantilla movil muestra el listado como tarjetas;
+			// solo se quita Eliminar para evitar borrados por un toque.
 			if ($this->agent->is_mobile()) {
-			    $crud->set_theme('bootstrap-v4');
-			    $crud->columns('nombre');
-			    $crud->unset_export();
-			    $crud->unset_print();
 			    $crud->unset_delete();
 			}
 			//$crud->required_fields('po_name', 'po_date');
@@ -93,9 +91,6 @@ class Personal extends Public_controller {
 			alerta_validar($crud, array($this, '_cedulaDuplicada'));
 
 			$output = $crud->render();
-			if ($this->agent->is_mobile()) {
-                $output->css_files[] = base_url().'assets/themes/admin/hacks/custom.css';
-			}
 			
 			$this->load->view('Crud/default',(array)$output);
 

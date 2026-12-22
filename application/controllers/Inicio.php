@@ -26,13 +26,24 @@ class Inicio extends Public_controller {
 	public function index()
 	{
 		// $this->load->view('Blog/home');
-		if ($this->agent->is_mobile() && acceso_puede('maestras')) {
-		    redirect('Personal'); 
+		// En el telefono se entra a la pantalla de inicio movil (menu en tarjetas).
+		// Antes iba directo a Personal y la plantilla movil no tenia menu: quedaba fijo ahi.
+		if ($this->agent->is_mobile()) {
+		    redirect('Inicio/movil');
 		} else {
-		    redirect('PM/reportePagos'); 
+		    redirect('PM/reportePagos');
 		}
 		
 
+	}
+
+	// Inicio de la interfaz movil. En escritorio no aporta nada: va al reporte de pago.
+	public function movil()
+	{
+		if (!$this->agent->is_mobile()) {
+		    redirect('PM/reportePagos');
+		}
+		$this->load->view('pages/movil/inicio');
 	}
 
 	public function logout()
