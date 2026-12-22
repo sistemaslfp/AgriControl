@@ -2,7 +2,7 @@
 $this->set_css($this->default_theme_path . '/tablestrap4/css/datatables.min.css');
 
 $this->set_js_lib($this->default_javascript_path . '/jquery_plugins/jquery.form.min.js');
-$this->set_js_config($this->default_theme_path . '/tablestrap4/js/datatables-edit.js');
+$this->set_js_config($this->default_theme_path . '/tablestrap4/js/datatables-edit.js?v='.@filemtime(FCPATH.$this->default_theme_path.'/tablestrap4/js/datatables-edit.js'));
 $this->set_css($this->default_css_path . '/ui/simple/' . grocery_CRUD::JQUERY_UI_CSS);
 $this->set_js_lib($this->default_javascript_path . '/jquery_plugins/ui/' . grocery_CRUD::JQUERY_UI_JS);
 
@@ -23,8 +23,13 @@ $this->set_js($this->default_theme_path . '/tablestrap4/js/pnotify.custom.min.js
 <script type="text/javascript">
 
 	$(document).ready(function () {
+		// Solo el PM tiene hora_cierre: en cualquier otro formulario el campo no
+		// existe, y sin este if el error cortaba el resto de la inicializacion
+		// de la pagina (combos, guardado).
 		var a = document.getElementById("field-hora_cierre");
-		a.type = "time";
+		if (a && a.tagName === "INPUT" && a.type === "text") {
+			a.type = "time";
+		}
 	});
 </script>
 

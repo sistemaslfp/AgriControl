@@ -22,6 +22,8 @@ class PaymentAdjustment extends Public_Controller
         $this->load->library('grocery_CRUD');
         $this->load->model('fincas_model');
 
+        acceso_exigir('edita');
+
         $this->_init();
     }
 
@@ -81,8 +83,8 @@ class PaymentAdjustment extends Public_Controller
 
         // Verificar si se recibieron pagos
         if (empty($payments) || !is_array($payments)) {
-            $this->session->set_flashdata('error', 'No se recibieron datos de pago válidos.');
-            redirect('pages/errors/payment_error');
+            alerta_flash('error', 'No se recibieron datos de pago validos.');
+            redirect('Operations/PM/PaymentAdjustment');
             return;
         }
 
@@ -97,6 +99,13 @@ class PaymentAdjustment extends Public_Controller
                 // Validar que pm_id esté presente y que bonus_discount no sea cero
                 if (!isset($payment['pm_id'])) {
                     throw new Exception('Falta el campo "pm_id" en uno de los pagos.');
+                }
+
+                if (acceso_finca() !== null) {
+                    $payment['farm_id'] = acceso_finca();
+                } elseif (acceso_fincas() !== null
+                    && !in_array((int) ($payment['farm_id'] ?? 0), acceso_fincas(), true)) {
+                    throw new Exception('Ese pago es de una hacienda que no tiene asignada.');
                 }
 
                 // Asignar farmId y selectedWeek solo una vez, ya que se asume que son iguales para todos los registros
@@ -136,8 +145,8 @@ class PaymentAdjustment extends Public_Controller
             log_message('error', 'Error en la transacción: ' . $e->getMessage() . ' Datos del pago: ' . print_r($currentRecord, true));
             // TODO: Redirigir correctamente
             // Mostrar un mensaje de error adecuado al usuario
-            $this->session->set_flashdata('error', 'Ha ocurrido un error en la transacción: ' . $e->getMessage());
-            redirect('pages/errors/payment_error');
+            alerta_flash('error', 'No se guardaron los ajustes: ' . $e->getMessage());
+            redirect('Operations/PM/PaymentAdjustment');
         }
     }
 
@@ -205,6 +214,13 @@ class PaymentAdjustment extends Public_Controller
         $selectedYear = $this->input->post('selected_year', TRUE);
         $farmId = $this->input->post('farm_id', TRUE);
         $statusId = $this->input->post('status_id', TRUE);
+
+        // Con varias haciendas, acceso_forzar_parametros deja en 0 una ajena.
+        if (acceso_fincas() !== null && !in_array((int) $farmId, acceso_fincas(), true)) {
+            alerta_flash('error', 'Esa hacienda no la tiene asignada.');
+            redirect('Operations/PM/PaymentAdjustment/listAdjustments');
+            return;
+        }
 
         $data = [];
 
@@ -305,6 +321,7 @@ class PaymentAdjustment extends Public_Controller
 
         // Ajustar las columnas para reflejar los cambios
         $crud->columns('nombre', 'pm_year', 'pm_week', 'descripcion_estado');
+        acceso_crud($crud, $currentTable, '{t}.farm_id = {f}');
 
         // Agregar botón de acción
         $crud->add_action('Ver Reporte', '', '', 'eye', array($this, 'viewDetailsButton'));
@@ -534,13 +551,19 @@ class PaymentAdjustment extends Public_Controller
     {
         $crud = new grocery_CRUD();
 
+        // Tambien el admin de hacienda (Kevin, 2026-10-13). Es UN factor para
+        // todas las haciendas: no tiene columna de finca.
+        acceso_exigir('maestras');
         $crud->set_table('tbl_pm_payment_conversionrate');
         $crud->set_subject('Conversion Rate');
         $crud->set_theme('tablestrap4');
 
         // Mostrar solo las columnas conversion_name y conversion_rate
         $crud->columns('conversion_name', 'conversion_rate');
-        $crud->fields('conversion_name', 'conversion_rate');
+        // updated_at va como campo invisible: Grocery CRUD solo guarda los campos
+        // declarados, y sin esto el callback de abajo nunca llegaba a la base.
+        $crud->fields('conversion_name', 'conversion_rate', 'updated_at');
+        $crud->field_type('updated_at', 'invisible');
 
         // Hacer que las columnas sean obligatorias
         $crud->required_fields('conversion_name', 'conversion_rate');
@@ -550,7 +573,7 @@ class PaymentAdjustment extends Public_Controller
         $crud->unset_delete();
 
         // Actualizar la columna updated_at cada vez que se guarde un cambio
-        $crud->callback_before_update(array($this, 'update_timestamp'));
+        $crud->callback_before_update(array($this, '_update_timestamp'));
 
         $output = $crud->render();
 
@@ -569,7 +592,9 @@ class PaymentAdjustment extends Public_Controller
         return site_url('Operations/PM/PaymentAdjustment/editBonusDiscount?farmId=' .  $row->farm_id . '&selectedWeek=' . $row->pm_week . '&selectedYear=' . $row->pm_year . '&statusId=' . $row->status_id);
     }
 
-    private function update_timestamp($post_array, $primary_key)
+    // Publica porque la llama Grocery CRUD (privada fallaba al guardar, aun para el
+    // admin global). El '_' evita que CodeIgniter la exponga como URL.
+    public function _update_timestamp($post_array, $primary_key)
     {
         $post_array['updated_at'] = date('Y-m-d');
         return $post_array;

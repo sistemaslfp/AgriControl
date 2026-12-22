@@ -21,19 +21,19 @@ var mColumns = [];
 $(document).ready(function() {
 
     // extracting column name from th
-    $('table.groceryCrudTable thead tr th').each(function(index) {
+    $('table.groceryCrudTable:not(.gc-espera-tabla) thead tr th').each(function(index) {
         if (!$(this).hasClass('actions')) {
             mColumns[index] = index;
         }
     });
 
     //For mutliplegrids disable bStateSave as it is causing many problems
-    if ($('.groceryCrudTable').length > 1) {
+    if ($('.groceryCrudTable:not(.gc-espera-tabla)').length > 1) {
         use_storage = false;
     }
 
     // For each groceryCrud Table, Create New Datatables
-    $('.groceryCrudTable').each(function(index) {
+    $('.groceryCrudTable:not(.gc-espera-tabla)').each(function(index) {
         if (typeof oTableArray[index] !== 'undefined') {
             return false;
         }
@@ -137,11 +137,37 @@ function loadListenersForDatatables() {
     });
 }
 
+// Recibe la tabla que pidio list_espera.php y la cambia por la precarga. Se arma
+// fuera de la pagina y entra terminada: buscador, titulos y scroll ya en su sitio.
+function gcColocarDatos(zona, html) {
+    var nueva = $('<div class="refresh-holder"></div>').html(html);
+    var tabla = nueva.find('table.groceryCrudTable');
+    var i = oTableArray.length;
+
+    oTableMapping[tabla.attr('id')] = i;
+    oTableArray[i] = loadDataTable(tabla[0]);
+    tabla.find('th.actions').unbind('click');
+    if (window.mEtiquetar) { window.mEtiquetar(tabla[0]); }
+
+    zona.parentNode.replaceChild(nueva[0], zona);
+    if (window.mVolverAlLugar) { window.mVolverAlLugar(tabla[0]); }
+
+    // Lo que busca por toda la pagina no encontro nada mientras estaba fuera.
+    if ($('.image-thumbnail').length > 0 && $.fn.fancybox) { $('.image-thumbnail').fancybox(); }
+    add_edit_button_listener();
+    try {
+        var anchos = tabla.find('thead th').map(function() { return Math.round(this.offsetWidth); }).get();
+        if (anchos[0] > 0) { localStorage.setItem('gc_medidas_' + unique_hash, JSON.stringify({ anchos: anchos, alto: tabla.parent()[0].offsetHeight })); }
+    } catch (e) {}
+}
+
 // Install Datatables to designed table. Not much changed from original GroceryCRUD Datatables Theme
 function loadDataTable(this_datatables) {
     return $(this_datatables).dataTable({
         "bJQueryUI": true,
         "sPaginationType": "numbers",
+        "bPaginate": false,
+        "bLengthChange": false,
         "bStateSave": use_storage,
         "fnStateSave": function(oSettings, oData) {
             localStorage.setItem('DataTables_' + unique_hash, JSON.stringify(oData));
@@ -186,7 +212,7 @@ function loadDataTable(this_datatables) {
             add_edit_button_listener();
             $('.DTTT_button_text').attr('href', export_url);
         },
-        "sDom": '<"table-responsive"<"spacer visible-xs-block"><"row container-fluid"<"col-md-3"l><"col-md-9 hidden-xs"f>>t><"panel-footer"ip>',
+        "sDom": '<"row container-fluid"<"col-md-3"l><"col-md-9 hidden-xs"f>><"table-responsive gc-scroll"t><"panel-footer"ip>',
         "oTableTools": {
             "sSwfPath": base_url + "assets/grocery_crud/themes/datatables/extras/TableTools/media/swf/copy_csv_xls_pdf.swf"
         }

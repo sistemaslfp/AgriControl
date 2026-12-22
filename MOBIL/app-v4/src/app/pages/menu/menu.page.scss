@@ -1,0 +1,177 @@
+.icono-red {
+  font-size: 22px;
+  margin-inline-end: 4px;
+  color: var(--ion-color-primary-contrast);
+
+  &.offline {
+    color: var(--ion-color-warning);
+  }
+}
+
+.barra-sync {
+  --min-height: 34px;
+
+  .estado-sync {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+    padding-inline: 12px;
+    color: var(--ion-color-medium);
+  }
+
+  .spinner-chico {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.aviso-catalogos {
+  background: var(--ion-color-warning-tint, #ffd54f);
+  color: #4e342e;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  font-size: 0.9rem;
+}
+
+.aviso-actualizacion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(var(--ion-color-primary-rgb, 56, 128, 255), 0.1);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 0.88rem;
+
+  ion-icon {
+    font-size: 26px;
+    color: var(--ion-color-primary);
+    flex: none;
+  }
+
+  .texto {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    span {
+      color: var(--ion-color-medium-shade);
+    }
+  }
+}
+
+.grilla-menu {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+/* Una celda a lo ancho: las dos mitades de Registros son una sola pantalla,
+   asi que ocupan una sola celda y se lee como deliberado, no como un hueco. */
+.celda.ancha {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  gap: 10px;
+  justify-content: center;
+}
+
+.celda {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 108px;
+  border-radius: 12px;
+  border: 1px solid var(--ion-color-step-150, #d7d8da);
+  background: var(--ion-background-color, #fff);
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--ion-text-color);
+
+  ion-icon {
+    font-size: 34px;
+    color: var(--ion-color-primary);
+  }
+
+  // Las tres cuentas conviven. Antes cada ion-badge era `position: absolute`
+  // en la misma esquina: se apilaban una sobre otra y sólo se veía la última
+  // del DOM —la gris de enviados—, aunque hubiera pendientes en rojo.
+  .badges-registros {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    max-width: calc(100% - 16px);
+  }
+
+  .spinner-celda {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    width: 18px;
+    height: 18px;
+  }
+
+  &.deshabilitada {
+    opacity: 0.45;
+  }
+
+  &:active {
+    background: var(--ion-color-light);
+  }
+}
+
+.pie-version {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--ion-color-medium);
+  padding: 4px 0;
+}
+
+/* Aviso de maestros: mismo formato que el de version, en ambar. */
+.aviso-maestros {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(255, 171, 0, 0.16);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 0.88rem;
+
+  ion-icon {
+    font-size: 26px;
+    color: #b26a00;
+    flex: none;
+  }
+
+  .texto {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    span {
+      color: var(--ion-color-medium-shade);
+    }
+  }
+}
+
+.punto-maestros {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ion-color-danger);
+  box-shadow: 0 0 0 2px var(--ion-background-color, #fff);
+}

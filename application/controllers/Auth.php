@@ -14,7 +14,7 @@ class Auth extends CI_Controller
 		parent::__construct();
 		$this->load->database();
 		$this->load->library(['ion_auth', 'form_validation']);
-		$this->load->helper(['url', 'language']);
+		$this->load->helper(['url', 'language', 'acceso', 'alertas']);
 
 		$this->form_validation->set_error_delimiters($this->config->item('error_start_delimiter', 'ion_auth'), $this->config->item('error_end_delimiter', 'ion_auth'));
 
@@ -36,9 +36,15 @@ class Auth extends CI_Controller
 		}
 
 		$data_template['grupo'] = $grupo_id;
+		$data_template['acceso'] = acceso_usuario();
 
 
 		$this->output->set_template('admin/index', $data_template);
+		// Igual que Public_Controller: en el telefono, la plantilla movil.
+		$this->load->library('user_agent');
+		if ($this->agent->is_mobile()) {
+			$this->output->set_template('admin/index_mobile', $data_template);
+		}
 
 		$this->load->js('assets/themes/default/js/jquery-1.9.1.min.js');
 		$this->load->js('assets/themes/default/hero_files/bootstrap-transition.js');
@@ -75,9 +81,12 @@ class Auth extends CI_Controller
 			//USAGE NOTE - you can do more complicated queries like this
 			//$this->data['users'] = $this->ion_auth->where('field', 'value')->users()->result();
 			
+			$fincas = $this->_opcionesFinca();
+
 			foreach ($this->data['users'] as $k => $user)
 			{
 				$this->data['users'][$k]->groups = $this->ion_auth->get_users_groups($user->id)->result();
+				$this->data['users'][$k]->hacienda = $this->_etiquetaFincas($this->_fincasDeUsuario($user), $fincas);
 			}
 
 			$this->_render_page('auth' . DIRECTORY_SEPARATOR . 'index', $this->data);
@@ -508,8 +517,7 @@ class Auth extends CI_Controller
 		$this->data['identity_column'] = $identity_column;
 
 		// validate form input
-		$this->form_validation->set_rules('first_name', $this->lang->line('create_user_validation_fname_label'), 'trim|required');
-		$this->form_validation->set_rules('last_name', $this->lang->line('create_user_validation_lname_label'), 'trim|required');
+		$this->form_validation->set_rules('grupo', 'Rol', 'required|integer');
 		if ($identity_column !== 'email')
 		{
 			$this->form_validation->set_rules('identity', $this->lang->line('create_user_validation_identity_label'), 'trim|required|is_unique[' . $tables['users'] . '.' . $identity_column . ']');
@@ -524,21 +532,29 @@ class Auth extends CI_Controller
 		$this->form_validation->set_rules('password', $this->lang->line('create_user_validation_password_label'), 'required|min_length[' . $this->config->item('min_password_length', 'ion_auth') . ']|matches[password_confirm]');
 		$this->form_validation->set_rules('password_confirm', $this->lang->line('create_user_validation_password_confirm_label'), 'required');
 
+		$rol = NULL;
 		if ($this->form_validation->run() === TRUE)
 		{
 			$email = strtolower($this->input->post('email'));
 			$identity = ($identity_column === 'email') ? $email : $this->input->post('identity');
 			$password = $this->input->post('password');
 
-			$additional_data = [
-				'first_name' => $this->input->post('first_name'),
-				'last_name' => $this->input->post('last_name'),
-				'company' => $this->input->post('company'),
-				'phone' => $this->input->post('phone'),
-			];
+			$rol = $this->_rolYFinca($this->input->post('grupo'), $this->input->post('fincas'));
+
+			if (is_array($rol))
+			{
+				$additional_data = [
+					'first_name' => $identity,
+					'last_name' => $rol['etiqueta'],
+					'phone' => $this->input->post('phone'),
+					'finca_id' => $rol['finca_id'],
+				];
+			}
 		}
-		if ($this->form_validation->run() === TRUE && $this->ion_auth->register($identity, $password, $email, $additional_data))
+		$nuevoId = is_array($rol) ? $this->ion_auth->register($identity, $password, $email, $additional_data, [$rol['grupo']]) : FALSE;
+		if ($nuevoId)
 		{
+			$this->_guardarFincas($nuevoId, $rol['fincas']);
 			// check to see if we are creating the user
 			// redirect them back to the admin page
 			$this->session->set_flashdata('message', $this->ion_auth->messages());
@@ -548,20 +564,12 @@ class Auth extends CI_Controller
 		{
 			// display the create user form
 			// set the flash data error message if there is one
-			$this->data['message'] = (validation_errors() ? validation_errors() : ($this->ion_auth->errors() ? $this->ion_auth->errors() : $this->session->flashdata('message')));
+			$this->data['message'] = (validation_errors() ? validation_errors() : (is_string($rol) ? '<p>' . $rol . '</p>' : ($this->ion_auth->errors() ? $this->ion_auth->errors() : $this->session->flashdata('message'))));
 
-			$this->data['first_name'] = [
-				'name' => 'first_name',
-				'id' => 'first_name',
-				'type' => 'text',
-				'value' => $this->form_validation->set_value('first_name'),
-			];
-			$this->data['last_name'] = [
-				'name' => 'last_name',
-				'id' => 'last_name',
-				'type' => 'text',
-				'value' => $this->form_validation->set_value('last_name'),
-			];
+			$this->data['grupos'] = $this->_opcionesGrupo();
+			$this->data['grupo_actual'] = $this->form_validation->set_value('grupo');
+			$this->data['fincas'] = $this->_opcionesFinca();
+			$this->data['fincas_actuales'] = $this->_fincasDelPost(array());
 			$this->data['identity'] = [
 				'name' => 'identity',
 				'id' => 'identity',
@@ -635,10 +643,12 @@ class Auth extends CI_Controller
 	
 
 		// validate form input
-		$this->form_validation->set_rules('first_name', $this->lang->line('edit_user_validation_fname_label'), 'trim|required');
-		$this->form_validation->set_rules('last_name', $this->lang->line('edit_user_validation_lname_label'), 'trim|required');
 		$this->form_validation->set_rules('phone', $this->lang->line('edit_user_validation_phone_label'), 'trim');
-		$this->form_validation->set_rules('company', $this->lang->line('edit_user_validation_company_label'), 'trim');
+		if ($this->ion_auth->is_admin())
+		{
+			$this->form_validation->set_rules('grupo', 'Rol', 'required|integer');
+		}
+		$errorRol = NULL;
 
 		if (isset($_POST) && !empty($_POST))
 		{
@@ -655,14 +665,29 @@ class Auth extends CI_Controller
 				$this->form_validation->set_rules('password_confirm', $this->lang->line('edit_user_validation_password_confirm_label'), 'required');
 			}
 
-			if ($this->form_validation->run() === TRUE)
+			$rol = NULL;
+			if ($this->form_validation->run() === TRUE && $this->ion_auth->is_admin())
+			{
+				$rol = $this->_rolYFinca($this->input->post('grupo'), $this->input->post('fincas'));
+				if (is_string($rol))
+				{
+					$errorRol = $rol;
+				}
+			}
+
+			if ($this->form_validation->run() === TRUE && $errorRol === NULL)
 			{
 				$data = [
-					'first_name' => $this->input->post('first_name'),
-					'last_name' => $this->input->post('last_name'),
-					'company' => $this->input->post('company'),
 					'phone' => $this->input->post('phone'),
 				];
+
+				// Solo el admin cambia rol y hacienda; un usuario editando su propia ficha no.
+				if (is_array($rol))
+				{
+					$data['finca_id'] = $rol['finca_id'];
+					$data['last_name'] = $rol['etiqueta'];
+					$this->_guardarFincas($user->id, $rol['fincas']);
+				}
 
 				// update the password if it was posted
 				if ($this->input->post('password'))
@@ -670,21 +695,11 @@ class Auth extends CI_Controller
 					$data['password'] = $this->input->post('password');
 				}
 
-				// Only allow updating groups if user is admin
-				if ($this->ion_auth->is_admin())
+				// Un solo rol por usuario: el menu y los permisos leen el primer grupo.
+				if (is_array($rol))
 				{
-					// Update the groups user belongs to
 					$this->ion_auth->remove_from_group('', $id);
-					
-					$groupData = $this->input->post('groups');
-					if (isset($groupData) && !empty($groupData))
-					{
-						foreach ($groupData as $grp)
-						{
-							$this->ion_auth->add_to_group($grp, $id);
-						}
-
-					}
+					$this->ion_auth->add_to_group($rol['grupo'], $id);
 				}
 
 				// check to see if we are updating the user
@@ -697,8 +712,7 @@ class Auth extends CI_Controller
 				}
 				else
 				{
-					// redirect them back to the admin page if admin, or to the base url if non admin
-					$this->session->set_flashdata('message', $this->ion_auth->errors());
+					alerta_flash('error', strip_tags($this->ion_auth->errors()));
 					$this->redirectUser();
 
 				}
@@ -710,31 +724,17 @@ class Auth extends CI_Controller
 		$this->data['csrf'] = $this->_get_csrf_nonce();
 
 		// set the flash data error message if there is one
-		$this->data['message'] = (validation_errors() ? validation_errors() : ($this->ion_auth->errors() ? $this->ion_auth->errors() : $this->session->flashdata('message')));
+		$this->data['message'] = (validation_errors() ? validation_errors() : ($errorRol !== NULL ? '<p>' . $errorRol . '</p>' : ($this->ion_auth->errors() ? $this->ion_auth->errors() : $this->session->flashdata('message'))));
 
 		// pass the user to the view
 		$this->data['user'] = $user;
 		$this->data['groups'] = $groups;
 		$this->data['currentGroups'] = $currentGroups;
-
-		$this->data['first_name'] = [
-			'name'  => 'first_name',
-			'id'    => 'first_name',
-			'type'  => 'text',
-			'value' => $this->form_validation->set_value('first_name', $user->first_name),
-		];
-		$this->data['last_name'] = [
-			'name'  => 'last_name',
-			'id'    => 'last_name',
-			'type'  => 'text',
-			'value' => $this->form_validation->set_value('last_name', $user->last_name),
-		];
-		$this->data['company'] = [
-			'name'  => 'company',
-			'id'    => 'company',
-			'type'  => 'text',
-			'value' => $this->form_validation->set_value('company', $user->company),
-		];
+		$this->data['grupos'] = $this->_opcionesGrupo();
+		$this->data['grupo_actual'] = $this->form_validation->set_value('grupo', $currentGroups ? $currentGroups[0]['id'] : '');
+		$this->data['fincas'] = $this->_opcionesFinca();
+		$asignadas = $this->_fincasDeUsuario($user);
+		$this->data['fincas_actuales'] = $this->_fincasDelPost($asignadas === NULL ? array('') : $asignadas);
 		$this->data['phone'] = [
 			'name'  => 'phone',
 			'id'    => 'phone',
@@ -881,6 +881,119 @@ class Auth extends CI_Controller
 	/**
 	 * @return array A CSRF key-value pair
 	 */
+	// '' = todas las haciendas (usuario global).
+	private function _opcionesFinca()
+	{
+		$fincas = ['' => 'Todas las haciendas'];
+		foreach ($this->db->order_by('id')->get('z_finca')->result() as $finca)
+		{
+			$fincas[$finca->id] = $finca->nombre;
+		}
+		return $fincas;
+	}
+
+	private function _opcionesGrupo()
+	{
+		$grupos = [];
+		foreach ($this->ion_auth->groups()->result() as $grupo)
+		{
+			$grupos[$grupo->id] = $grupo->name;
+		}
+		return $grupos;
+	}
+
+	/*
+	 * Rol y haciendas del formulario de usuario.
+	 * $elegidas: el multiselect 'fincas[]'. Vacio o con '' (Todas) = todas.
+	 * Devuelve ['grupo', 'fincas' => NULL|int[], 'finca_id' => primera|NULL,
+	 * 'etiqueta'] o el texto del error. El admin (grupo 1) es global siempre.
+	 */
+	private function _rolYFinca($grupo, $elegidas)
+	{
+		$grupo = (int) $grupo;
+		$opciones = $this->_opcionesFinca();
+
+		if (!array_key_exists($grupo, $this->_opcionesGrupo()))
+		{
+			return 'Seleccione un rol valido.';
+		}
+
+		$elegidas = is_array($elegidas) ? $elegidas : array();
+		if ($grupo != 1 && count($elegidas) == 0)
+		{
+			// Sin eleccion no se asume "Todas": olvidarse no puede abrir todas las haciendas.
+			return 'Elija una o varias haciendas, o "Todas".';
+		}
+		$fincas = array();
+		$todas = $grupo == 1;
+		foreach ($elegidas as $f)
+		{
+			if ($f === '' || $f === NULL)
+			{
+				$todas = TRUE;
+				continue;
+			}
+			if (!isset($opciones[(int) $f]))
+			{
+				return 'Seleccione una hacienda valida.';
+			}
+			$fincas[] = (int) $f;
+		}
+		$fincas = array_values(array_unique($fincas));
+
+		if ($todas)
+		{
+			return ['grupo' => $grupo, 'fincas' => NULL, 'finca_id' => NULL, 'etiqueta' => $opciones['']];
+		}
+		return [
+			'grupo' => $grupo,
+			'fincas' => $fincas,
+			'finca_id' => $fincas[0],
+			'etiqueta' => $this->_etiquetaFincas($fincas, $opciones),
+		];
+	}
+
+	// Haciendas asignadas: NULL = todas. Misma regla que acceso_fincas_asignadas().
+	private function _fincasDeUsuario($user)
+	{
+		return acceso_fincas_asignadas($user);
+	}
+
+	// Reemplaza las filas de users_finca. NULL (todas) = sin filas.
+	private function _guardarFincas($userId, $fincas)
+	{
+		$this->db->where('user_id', (int) $userId)->delete('users_finca');
+		foreach ((array) $fincas as $f)
+		{
+			$this->db->insert('users_finca', ['user_id' => (int) $userId, 'finca_id' => (int) $f]);
+		}
+	}
+
+	// "Bellita, Pacaritambo" para el listado y para last_name (varchar 50).
+	private function _etiquetaFincas($fincas, $opciones)
+	{
+		if ($fincas === NULL)
+		{
+			return $opciones[''];
+		}
+		$nombres = array();
+		foreach ($fincas as $f)
+		{
+			if (isset($opciones[$f]))
+			{
+				$nombres[] = $opciones[$f];
+			}
+		}
+		return mb_substr(implode(', ', $nombres), 0, 50);
+	}
+
+	// Lo elegido en el POST si el formulario volvio con error; si no, $porDefecto.
+	private function _fincasDelPost($porDefecto)
+	{
+		$post = $this->input->post('fincas');
+		return is_array($post) ? $post : $porDefecto;
+	}
+
 	public function _get_csrf_nonce()
 	{
 		$this->load->helper('string');

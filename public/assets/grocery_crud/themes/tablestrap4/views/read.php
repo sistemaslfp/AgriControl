@@ -31,7 +31,7 @@
 		</table>
 	</div>
 	<div class="panel-footer">
-    	<a href="<?php echo $list_url?>" class="btn btn-dark">
+    	<a data-volver href="<?php echo $list_url?>" class="btn btn-dark">
 			<?php echo $this->l('form_back_to_list'); ?>
 		</a>
   	</div>

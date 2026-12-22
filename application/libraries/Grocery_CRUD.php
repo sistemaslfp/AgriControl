@@ -1437,11 +1437,23 @@ class grocery_CRUD_Layout extends grocery_CRUD_Model_Driver
 
 		$data->types = $this->get_field_types();
 
-		$data->list = $this->get_list();
-		$data->list = $this->change_list($data->list, $data->types);
-		$data->list = $this->change_list_add_actions($data->list);
+		// Precarga (themes/tablestrap4/views/list_espera.php): la pagina sale con los
+		// contenedores y sin consultar filas; gc_datos=1 devuelve solo la tabla, por el
+		// mismo controlador, filtros y permisos. gc_completo=1 trae todo junto (sin JavaScript).
+		$solo_datos = !$ajax && !empty($_GET['gc_datos']);
+		$en_espera = !$ajax && !$solo_datos && empty($_GET['gc_completo'])
+			&& file_exists($this->theme_path . $this->theme . '/views/list_espera.php');
 
-		$data->total_results = $this->get_total_results();
+		if ($en_espera) {
+			$data->list = array();
+			$data->total_results = 0;
+		} else {
+			$data->list = $this->get_list();
+			$data->list = $this->change_list($data->list, $data->types);
+			$data->list = $this->change_list_add_actions($data->list);
+
+			$data->total_results = $this->get_total_results();
+		}
 
 		$data->dialog_forms = $this->config->dialog_forms;
 		$data->columns = $this->get_columns();
@@ -1458,7 +1470,6 @@ class grocery_CRUD_Layout extends grocery_CRUD_Model_Driver
 		$data->ajax_list_url = $this->getAjaxListUrl();
 		$data->ajax_list_info_url = $this->getAjaxListInfoUrl();
 		$data->export_url = $this->getExportToExcelUrl();
-		$data->print_url = $this->getPrintUrl();
 		$data->actions = $this->actions;
 		$data->unique_hash = $this->get_method_hash();
 		$data->order_by = $this->order_by;
@@ -1488,10 +1499,10 @@ class grocery_CRUD_Layout extends grocery_CRUD_Model_Driver
 			$data->list[$num_row]->clone_url = $data->clone_url . '/' . $row->{$data->primary_key};
 		}
 
-		if (!$ajax) {
+		if (!$ajax && !$solo_datos) {
 			$this->_add_js_vars(array('dialog_forms' => $this->config->dialog_forms));
 
-			$data->list_view = $this->_theme_view('list.php', $data, true);
+			$data->list_view = $this->_theme_view($en_espera ? 'list_espera.php' : 'list.php', $data, true);
 			$this->_theme_view('list_template.php', $data);
 		} else {
 			$this->set_echo_and_die();
@@ -1555,76 +1566,10 @@ class grocery_CRUD_Layout extends grocery_CRUD_Model_Driver
 		die();
 	}
 
-	protected function print_webpage($state_info = null)
-	{
-		$data = $this->get_common_data();
-
-		$data->order_by = $this->order_by;
-		$data->types = $this->get_field_types();
-
-		$data->list = $this->get_list();
-		$data->list = $this->change_list($data->list, $data->types);
-		$data->list = $this->change_list_add_actions($data->list);
-
-		$data->total_results = $this->get_total_results();
-
-		$data->columns = $this->get_columns();
-		$data->primary_key = $this->get_primary_key();
-
-		@ob_end_clean();
-		$this->_print_webpage($data);
-	}
-
-	protected function _print_webpage($data)
-	{
-
-
-
-
-		$string_to_print = "<meta charset=\"utf-8\" /><style type=\"text/css\" >
-		#print-table{ color: #000; background: #fff; font-family: Verdana,Tahoma,Helvetica,sans-serif; font-size: 13px;}
-		#print-table table tr td, #print-table table tr th{ border: 1px solid black; border-bottom: none; border-right: none; padding: 4px 8px 4px 4px}
-		#print-table table{ border-bottom: 1px solid black; border-right: 1px solid black}
-		#print-table table tr th{text-align: left;background: #ddd}
-		#print-table table tr:nth-child(odd){background: #eee}
-		</style>";
-		$string_to_print .= "<div id='print-table'>";
-
-		$string_to_print .= '<table width="100%" cellpadding="0" cellspacing="0" ><tr>';
-		foreach ($data->columns as $column) {
-			$string_to_print .= "<th>" . $column->display_as . "</th>";
-		}
-		$string_to_print .= "</tr>";
-
-		foreach ($data->list as $num_row => $row) {
-			$string_to_print .= "<tr>";
-			foreach ($data->columns as $column) {
-				$string_to_print .= "<td>" . $this->_trim_print_string($row->{$column->field_name}) . "</td>";
-			}
-			$string_to_print .= "</tr>";
-		}
-
-		$string_to_print .= "</table></div>";
-
-		echo $string_to_print;
-		die();
-	}
-
 	protected function _trim_export_string($value)
 	{
 		$value = str_replace(array("&nbsp;", "&amp;", "&gt;", "&lt;"), array(" ", "&", ">", "<"), $value);
 		return strip_tags(str_replace(array("\t", "\n", "\r"), "", $value));
-	}
-
-	protected function _trim_print_string($value)
-	{
-		$value = str_replace(array("&nbsp;", "&amp;", "&gt;", "&lt;"), array(" ", "&", ">", "<"), $value);
-
-		//If the value has only spaces and nothing more then add the whitespace html character
-		if (str_replace(" ", "", $value) == "")
-			$value = "&nbsp;";
-
-		return strip_tags($value);
 	}
 
 	protected function set_echo_and_die()
@@ -3145,10 +3090,6 @@ class grocery_CRUD_States extends grocery_CRUD_Layout
 		return $this->state_url('export');
 	}
 
-	protected function getPrintUrl()
-	{
-		return $this->state_url('print');
-	}
 
 	protected function getAjaxListInfoUrl()
 	{
@@ -3355,7 +3296,8 @@ class Grocery_CRUD extends grocery_CRUD_States
 	protected $unset_bootstrap = false;
 	protected $unset_list = false;
 	protected $unset_export = false;
-	protected $unset_print = false;
+	// Imprimir se quito del sistema (2026-12-22): Exportar ya entrega el archivo.
+	protected $unset_print = true;
 	protected $unset_back_to_list = false;
 	protected $unset_clone = false;
 	protected $unset_columns = null;
@@ -4494,25 +4436,8 @@ class Grocery_CRUD extends grocery_CRUD_States
 				$this->exportToExcel($state_info);
 				break;
 
-			case 17: //print
-				//a big number just to ensure that the table characters will not be cutted.
-				$this->character_limiter = 1000000;
-
-				if ($this->unset_print) {
-					throw new Exception('You don\'t have permissions for this operation', 15);
-					die();
-				}
-
-				if ($this->theme === null)
-					$this->set_theme($this->default_theme);
-				$this->setThemeBasics();
-
-				$this->set_basic_Layout();
-
-				$state_info = $this->getStateInfo();
-
-				$this->set_ajax_list_queries($state_info);
-				$this->print_webpage($state_info);
+			case 17: //print: quitado, Exportar cubre esa necesidad
+				throw new Exception('Imprimir ya no esta disponible; use Exportar.', 15);
 				break;
 
 			case grocery_CRUD_States::STATE_READ:

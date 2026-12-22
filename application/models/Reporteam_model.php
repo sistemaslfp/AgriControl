@@ -13,29 +13,40 @@ class Reporteam_model  extends CI_Model  {
     	return $this->db->table_exists($table_name);
     }
 
+    // La vista solo trae el nombre de la finca en mayusculas, no el id.
+    private function _filtrarFinca() {
+        $this->load->helper('acceso');
+        if (acceso_fincas() !== null) {
+            $this->db->where('finca IN (SELECT UCASE(nombre) FROM z_finca WHERE id IN (' . acceso_fincas_sql() . '))', null, false);
+        }
+    }
+
     function get_am_view($anno, $semana) {
+        $this->_filtrarFinca();
         $this->db->select('*');
         $this->db->where('semana', $semana);
         $this->db->where('anno', $anno);
         $this->db->order_by('subtarea', 'ASC');
-        $lotesResult = $this->db->get('vw_reporte_am')->result();
+        $lotesResult = $this->db->get('vw_lfp_reporte_am')->result();
         return $lotesResult;
 
     }
 
     function get_annos() {
+        $this->_filtrarFinca();
         $this->db->select('anno');
         $this->db->distinct();
         $this->db->order_by('anno', 'ASC');
-        $annosResult = $this->db->get('vw_reporte_am')->result();
+        $annosResult = $this->db->get('vw_lfp_reporte_am')->result();
         return $annosResult;
     }
 
     function get_semanas() {
+        $this->_filtrarFinca();
         $this->db->select('semana');
         $this->db->distinct();
         $this->db->order_by('semana', 'ASC');
-        $semanasResult = $this->db->get('vw_reporte_am')->result();
+        $semanasResult = $this->db->get('vw_lfp_reporte_am')->result();
         return $semanasResult;
     }
 
@@ -47,7 +58,7 @@ class Reporteam_model  extends CI_Model  {
         $this->db->distinct();
         $this->db->where('semana', $semana);
         $this->db->order_by('lote', 'ASC');
-        $lotesResult = $this->db->get('vw_reporte_am')->result();
+        $lotesResult = $this->db->get('vw_lfp_reporte_am')->result();
 
         $lotes = array();
     
@@ -68,7 +79,7 @@ class Reporteam_model  extends CI_Model  {
 
         $finalSQL = "SELECT subtarea, 
         $lotesSQL
-        FROM vw_reporte_am
+        FROM vw_lfp_reporte_am
         WHERE semana = $semana
         GROUP BY subtarea
         ;";

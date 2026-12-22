@@ -1,0 +1,87 @@
+/* Estilos globales. Los CSS de Ionic se cargan desde angular.json. */
+
+/* Android 15+ dibuja la app debajo de la barra de navegacion del sistema
+   (edge-to-edge) cuando el WebView es 140 o mas nuevo. Ionic solo reserva ese
+   alto en un ion-footer con ion-toolbar: en una pantalla sin footer el ultimo
+   boton (p. ej. "Iniciar presecado") quedaba tapado por los botones de Android.
+   Los modales flotantes no se tocan: no llegan al borde inferior. */
+ion-router-outlet > .ion-page:not(:has(> ion-footer)) > ion-content {
+  --padding-bottom: var(--ion-safe-area-bottom, 0px);
+}
+
+ion-router-outlet > .ion-page:not(:has(> ion-footer)) > ion-content.ion-padding {
+  --padding-bottom: calc(var(--ion-padding, 16px) + var(--ion-safe-area-bottom, 0px));
+}
+
+/* Los formularios se usan en campo, con sol: subir contraste de labels. */
+ion-label {
+  font-weight: 500;
+}
+
+
+/* =====================================================================
+   Selector flotante (app-selector dentro de un ion-modal)
+
+   No es una pantalla completa: es una ventana chica, centrada, que se cierra
+   tocando fuera (backdropDismiss viene activado por defecto).
+
+   Altura FIJA y no `--height: auto` a proposito. La receta de altura
+   automatica de Ionic exige que el contenido del modal sea un div normal;
+   con ion-header + ion-content + ion-footer el ion-content queda posicionado
+   en absoluto sobre un contenedor sin altura, el layout se colapsa y el
+   propio ion-modal termina interceptando los toques: las opciones dejan de
+   ser clicables. Verificado con Playwright, no supuesto.
+
+   Vive aca y no en el .scss de la pagina porque el contenido del modal se
+   proyecta fuera del encapsulado de estilos del componente.
+   ===================================================================== */
+ion-modal.selector-flotante {
+  --width: 92%;
+  --max-width: 460px;
+  --border-radius: 14px;
+  --box-shadow: 0 10px 34px rgba(0, 0, 0, 0.32);
+
+  /* La altura la calcula la pagina y la inyecta como --height: es el alto
+     exacto de las opciones que hay. Una ventana de 600 px para elegir entre
+     dos responsables deja media pantalla en blanco, y una de 250 px para
+     buscar entre 1.100 personas es inservible.
+
+     No se usa `--height: auto` porque con ion-header + ion-content adentro el
+     layout se colapsa, el ion-content se derrumba y el propio ion-modal
+     termina interceptando los toques: las opciones dejan de ser clicables.
+     Verificado midiendo el DOM.
+
+     Estos dos son el piso y el techo por si la cuenta se queda corta. */
+  --height: 40%;
+  --min-height: 150px;
+  --max-height: 72vh;
+}
+
+
+/* Los mensajes de alert se arman en TEXTO PLANO, nunca en HTML: Ionic 6+ los
+   escapa salvo que se encienda `innerHTMLTemplatesEnabled`, y ese interruptor
+   es global -- convertiria en HTML inyectable cualquier nombre traido de
+   z_personal. Sin esta regla los `\n` se colapsan y la lista sale como un
+   parrafo corrido. */
+.alert-message {
+  white-space: pre-line;
+}
+
+
+/* =====================================================================
+   Detalle flotante (app-detalle-registro dentro de un ion-modal)
+
+   Misma idea que el selector flotante de arriba, pero con altura fija por
+   porcentaje en vez de calculada: el selector tiene una lista corta y
+   conocida de opciones, y el detalle puede traer de 1 a N registros con su
+   lista de campos cada uno -- lo que importa es que el contenido entre con
+   scroll, no que la ventana quede exacta.
+   ===================================================================== */
+ion-modal.detalle-flotante {
+  --width: 92%;
+  --max-width: 480px;
+  --height: 80%;
+  --max-height: 640px;
+  --border-radius: 14px;
+  --box-shadow: 0 10px 34px rgba(0, 0, 0, 0.32);
+}

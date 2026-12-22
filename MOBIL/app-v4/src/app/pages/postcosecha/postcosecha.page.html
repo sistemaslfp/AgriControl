@@ -1,0 +1,673 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      @if (vista() === 'lista') {
+        <ion-back-button defaultHref="/menu" text=""></ion-back-button>
+      } @else {
+        <ion-button (click)="volver()" class="volver-lista">Volver</ion-button>
+      }
+    </ion-buttons>
+    <ion-title>Postcosecha</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="cargarLista()" aria-label="Actualizar lista">
+        <ion-icon slot="icon-only" name="refresh-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content
+  class="ion-padding"
+  appSwipePasos
+  (swipeSiguiente)="vista() === 'detalle' && siguiente()"
+  (swipeAnterior)="vista() === 'detalle' && anterior()"
+>
+  @if (sinHoraVerificada()) {
+    <div class="banner aviso">
+      Este equipo nunca sincronizó la hora con el servidor. Se puede capturar,
+      pero los registros viajan marcados como no verificables.
+    </div>
+  }
+
+  <!-- ==================== Lista de registros abiertos ==================== -->
+  @if (vista() === 'lista') {
+    <div class="cabecera-trabajador">
+      <h2 class="titulo-seccion">Registros en proceso</h2>
+      @if (cargandoLista()) {
+        <ion-spinner name="crescent" class="spinner-boton"></ion-spinner>
+      }
+    </div>
+
+    @if (errorLista(); as err) {
+      <div class="banner aviso">
+        <ion-icon name="cloud-offline-outline"></ion-icon>
+        {{ err }}
+      </div>
+    }
+
+    @if (!cargandoLista() && registros().length === 0) {
+      <div class="banner info">No hay registros en proceso.</div>
+    } @else {
+      <ion-list inset="true">
+        @for (r of registros(); track r.guid) {
+          <ion-item button="true" detail="true" (click)="abrir(r)" class="registro">
+            <ion-label>
+              <h3>
+                @if (r.lotCode) {
+                  {{ r.lotCode }}
+                } @else if (r.lotCodeProvisional) {
+                  {{ r.lotCodeProvisional }} <span class="provisional">provisional</span>
+                } @else {
+                  <span class="sin-numero">
+                    <ion-icon name="hourglass-outline"></ion-icon>
+                    Pendiente de número
+                  </span>
+                }
+              </h3>
+              @switch (r.situacion) {
+                @case ('pendiente') { <p class="situacion pendiente">Sin enviar todavía</p> }
+                @case ('rechazado') { <p class="situacion rechazado">Rechazada: {{ r.motivo }}</p> }
+                @case ('no_llego') { <p class="situacion rechazado">No está en el servidor: ábrela para reenviarla</p> }
+              }
+              <p>Cosecha del {{ r.fechaCosecha }} · {{ r.cosechas }} registro(s) de cosecha</p>
+              <p>{{ r.pesoLote }} lb · baba {{ r.pesoBaba }} lb</p>
+            </ion-label>
+            <ion-note slot="end" class="etapa-actual">{{ etapaDe(r) }}</ion-note>
+          </ion-item>
+        }
+      </ion-list>
+    }
+
+    <div class="fila-botones">
+      <ion-button expand="block" (click)="nuevo()" class="nuevo-registro">
+        <ion-icon slot="start" name="add-outline"></ion-icon>
+        Nuevo registro
+      </ion-button>
+    </div>
+  }
+
+  <!-- ==================== Pesaje: nuevo registro ==================== -->
+  @if (vista() === 'nuevo') {
+    <ion-list inset="true">
+      <ion-item>
+        <ion-label>Fecha de inicio</ion-label>
+        <ion-datetime-button slot="end" datetime="fechaPc"></ion-datetime-button>
+      </ion-item>
+      <ion-item>
+        <ion-label>Hora de inicio</ion-label>
+        <ion-datetime-button slot="end" datetime="horaPc"></ion-datetime-button>
+      </ion-item>
+      <ion-item button="true" detail="true" (click)="abrirSupervisor()">
+        <ion-icon slot="start" name="person-outline"></ion-icon>
+        <ion-label>
+          Supervisor
+          <p>{{ supervisor()?.nombre ?? 'Sin elegir' }}</p>
+        </ion-label>
+      </ion-item>
+      <ion-item button="true" detail="true" (click)="abrirDias()" class="elegir-dias">
+        <ion-label>
+          Seleccionar lotes de cosecha
+          <p>{{ resumenDias() }}</p>
+        </ion-label>
+        @if (cargandoDias()) {
+          <ion-spinner name="crescent" slot="end" class="spinner-boton"></ion-spinner>
+        }
+      </ion-item>
+      <ion-item lines="none">
+        <ion-checkbox
+          class="ver-todo-pendiente"
+          [checked]="todoPendiente()"
+          (ionChange)="setTodoPendiente($any($event.detail).checked)"
+          labelPlacement="end"
+          justify="start"
+        >
+          Mostrar pendientes antiguos
+        </ion-checkbox>
+      </ion-item>
+    </ion-list>
+
+    <ion-modal [keepContentsMounted]="true">
+      <ng-template>
+        <ion-datetime
+          id="fechaPc"
+          presentation="date"
+          locale="es-EC"
+          [showDefaultButtons]="true"
+          doneText="Listo"
+          cancelText="Cancelar"
+          [value]="fechaInicio()"
+          [min]="limites().min"
+          [max]="limites().max"
+          (ionChange)="setFechaInicio($any($event.detail).value)"
+        ></ion-datetime>
+      </ng-template>
+    </ion-modal>
+    <ion-modal [keepContentsMounted]="true">
+      <ng-template>
+        <ion-datetime
+          id="horaPc"
+          presentation="time"
+          locale="es-EC"
+          [showDefaultButtons]="true"
+          doneText="Listo"
+          cancelText="Cancelar"
+          [value]="fechaInicio() + 'T' + horaInicio() + ':00'"
+          (ionChange)="setHoraInicio($any($event.detail).value)"
+        ></ion-datetime>
+      </ng-template>
+    </ion-modal>
+
+    @if (diasDesdeCache(); as at) {
+      <div class="banner aviso dias-sin-red">
+        <ion-icon name="cloud-offline-outline"></ion-icon>
+        Sin conexión: días de cosecha según la descarga del {{ at }}.
+        El número de la partida queda provisional hasta enviarla.
+      </div>
+    }
+        @if (errorDias(); as err) {
+      <div class="banner aviso">
+        <ion-icon name="cloud-offline-outline"></ion-icon>
+        {{ err }}
+      </div>
+    }
+
+    <ion-list inset="true">
+      <ion-item>
+        <ion-input
+          label="Peso lote (lb)"
+          labelPlacement="stacked"
+          [value]="pesoElegido()"
+          [readonly]="true"
+          class="peso-lote"
+        ></ion-input>
+      </ion-item>
+      <ion-item>
+        <ion-input
+          label="Peso mallas vacías (lb)"
+          labelPlacement="stacked"
+          type="number"
+          inputmode="decimal"
+          class="peso-mallas"
+          [value]="pesoMallas()"
+          (ionInput)="pesoMallas.set(numero($any($event.target).value))"
+        ></ion-input>
+      </ion-item>
+      <ion-item>
+        <ion-input
+          label="Peso baba (lb)"
+          labelPlacement="stacked"
+          [value]="pesoBabaNuevo()"
+          [readonly]="true"
+          class="peso-baba"
+        ></ion-input>
+      </ion-item>
+      <ion-item>
+        <ion-input
+          label="Comentarios del pesaje"
+          labelPlacement="stacked"
+          [value]="comentario()"
+          (ionInput)="comentario.set($any($event.target).value ?? '')"
+        ></ion-input>
+      </ion-item>
+    </ion-list>
+
+    @if (evaluacion(); as ev) {
+      @if (ev.excedeRetroactividad && !retroJustificado()) {
+        <div class="banner alerta">
+          La fecha de inicio es de hace más de {{ ev.diasRetroactividad }} días.
+          Activa "Estoy cargando un día anterior" y explica el motivo.
+        </div>
+      }
+    }
+
+    <app-retroactivo
+      [dias]="evaluacion()?.diasRetroactividad ?? 30"
+      [(activo)]="retroactivo"
+      [(justificacion)]="justificacion"
+      ejemplo="Ej.: la partida arrancó hace semanas y se registra ahora"
+    ></app-retroactivo>
+
+    <div class="banner info">
+      Al guardar se abre la etapa <strong>en presecado</strong>
+    </div>
+
+    @if (problemasPesaje().length > 0) {
+      <div class="banner alerta">
+        <ul>
+          @for (p of problemasPesaje(); track p) {
+            <li>{{ p }}</li>
+          }
+        </ul>
+      </div>
+    }
+
+    <div class="fila-botones">
+      <ion-button
+        expand="block"
+        [disabled]="!puedeGuardarPesaje()"
+        (click)="guardarPesaje()"
+        class="iniciar-registro"
+      >
+        <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+        Iniciar presecado
+      </ion-button>
+    </div>
+  }
+
+  <!-- ==================== Detalle: una ventana por etapa ==================== -->
+  @if (vista() === 'detalle' && registro(); as r) {
+    <ion-list inset="true">
+      <ion-item>
+        <ion-label>
+          <h3 class="lot-code">
+            @if (r.lotCode) {
+              {{ r.lotCode }}
+            } @else if (r.lotCodeProvisional) {
+              {{ r.lotCodeProvisional }} <span class="provisional">provisional</span>
+            } @else {
+              <span class="sin-numero">
+                <ion-icon name="hourglass-outline"></ion-icon>
+                Pendiente de número
+              </span>
+            }
+          </h3>
+          <p>Cosecha del {{ r.fechaCosecha }} · {{ r.cosechas }} registro(s) de cosecha</p>
+          <p>Lote {{ r.pesoLote }} lb · mallas {{ r.pesoMallas }} lb · baba {{ r.pesoBaba }} lb</p>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+
+    @switch (r.situacion) {
+      @case ('pendiente') {
+        <div class="banner aviso situacion-detalle">
+          Esta partida todavía no salió del equipo: el número llega cuando el servidor la reciba.
+          <ion-button size="small" fill="outline" class="enviar-ahora" (click)="enviarAhora()">Enviar ahora</ion-button>
+        </div>
+      }
+      @case ('no_llego') {
+        <div class="banner alerta situacion-detalle">
+          El servidor no tiene esta partida (por ejemplo, si se restauró la base). Reenviarla
+          le asigna su número; sus etapas ya registradas se mandan detrás.
+          <ion-button size="small" class="reenviar" (click)="reenviar(r)">Reenviar y asignar número</ion-button>
+        </div>
+      }
+      @case ('rechazado') {
+        <div class="banner alerta situacion-detalle">
+          El servidor rechazó esta partida: {{ r.motivo }}. No va a recibir número; ármala de
+          nuevo desde Nuevo registro.
+          <ion-button size="small" fill="outline" color="danger" class="quitar" (click)="quitarRechazada(r)">Quitar de este equipo</ion-button>
+        </div>
+      }
+    }
+
+    @let etapa = etapaActualDef();
+    <h2 class="titulo-seccion ventana-etapa" [attr.data-ventana]="etapa.clave">
+      {{ etapa.nombre }}
+    </h2>
+
+    <!-- ---------- Etapas 1..4 ---------- -->
+    @if (etapa.clave !== 'resultado') {
+      @if (etapaHecha(etapa.clave)) {
+        @if (infoEtapa(etapa.clave); as info) {
+          <ion-list inset="true" class="info-etapa">
+            <ion-item>
+              <ion-label>Inicio</ion-label>
+              <ion-note slot="end" class="info-inicio">{{ fechaCorta(info.inicio) }}</ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Fin</ion-label>
+              <ion-note slot="end" class="info-fin">{{ fechaCorta(info.fin) }}</ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Tiempo empleado</ion-label>
+              <ion-note slot="end" class="info-duracion">
+                {{ duracion(info.inicio, info.fin) }}
+              </ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Comentarios</ion-label>
+              <ion-note slot="end">{{ info.comentario || '—' }}</ion-note>
+            </ion-item>
+          </ion-list>
+        }
+      } @else {
+
+
+        <ion-list inset="true">
+          <ion-item>
+            <ion-input
+              label="Inicio"
+              labelPlacement="stacked"
+              type="datetime-local"
+              class="etapa-inicio"
+              [attr.max]="limites().max"
+              [value]="campo(etapa.clave, 'inicio')"
+              (ionInput)="setCampo(etapa.clave, 'inicio', $any($event.target).value)"
+            ></ion-input>
+          </ion-item>
+          <ion-item>
+            <ion-input
+              label="Fin"
+              labelPlacement="stacked"
+              type="datetime-local"
+              class="etapa-fin"
+              [attr.max]="limites().max"
+              [attr.min]="campo(etapa.clave, 'inicio')"
+              [value]="campo(etapa.clave, 'fin')"
+              (ionInput)="setCampo(etapa.clave, 'fin', $any($event.target).value)"
+            ></ion-input>
+          </ion-item>
+          <ion-item>
+            <ion-label>Tiempo empleado</ion-label>
+            <ion-note slot="end" class="ind-duracion">{{ duracionForm(etapa.clave) }}</ion-note>
+          </ion-item>
+          <ion-item>
+            <ion-input
+              label="Comentarios"
+              labelPlacement="stacked"
+              class="etapa-comentario"
+              [value]="campo(etapa.clave, 'comentario')"
+              (ionInput)="setCampo(etapa.clave, 'comentario', $any($event.target).value)"
+            ></ion-input>
+          </ion-item>
+        </ion-list>
+
+        <!-- El boton deshabilitado sin decir que falta es la queja de siempre:
+             el motivo va escrito, igual que en el pesaje. -->
+        @if (problemasEtapa(etapa.clave).length > 0) {
+          <div class="banner alerta problemas-etapa">
+            <ul>
+              @for (x of problemasEtapa(etapa.clave); track x) {
+                <li>{{ x }}</li>
+              }
+            </ul>
+          </div>
+        }
+
+        <div class="fila-botones">
+          <ion-button
+            expand="block"
+            [disabled]="!puedeRegistrarEtapa(etapa.clave)"
+            (click)="registrarEtapa(etapa.clave)"
+            [attr.data-etapa]="etapa.clave"
+            class="btn-etapa"
+          >
+            <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+            Registrar {{ etapa.nombre }}
+          </ion-button>
+        </div>
+      }
+
+      <!-- Corte de grano: vive en fermentado y no depende de que la etapa esté -->
+      @if (etapa.calidad === 'grano') {
+        <h3 class="titulo-seccion">Corte de grano</h3>
+        @if (r.calFerm; as q) {
+          @let tot = q.buena + q.ligera + q.violeta;
+          <ion-list inset="true" class="info-grano">
+            <ion-item>
+              <ion-label>Buena</ion-label>
+              <ion-note slot="end" class="pct-buena">
+                {{ q.buena }} · {{ porcentaje(q.buena, tot) }}%
+              </ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Ligera</ion-label>
+              <ion-note slot="end" class="pct-ligera">
+                {{ q.ligera }} · {{ porcentaje(q.ligera, tot) }}%
+              </ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Violeta</ion-label>
+              <ion-note slot="end" class="pct-violeta">
+                {{ q.violeta }} · {{ porcentaje(q.violeta, tot) }}%
+              </ion-note>
+            </ion-item>
+          </ion-list>
+        } @else {
+          <ion-list inset="true">
+            <ion-item>
+              <ion-input
+                label="Buena" labelPlacement="stacked" type="number" class="grano-buena"
+                [value]="granoBuena()"
+                (ionInput)="granoBuena.set(numero($any($event.target).value))"
+              ></ion-input>
+            </ion-item>
+            <ion-item>
+              <ion-input
+                label="Ligera" labelPlacement="stacked" type="number" class="grano-ligera"
+                [value]="granoLigera()"
+                (ionInput)="granoLigera.set(numero($any($event.target).value))"
+              ></ion-input>
+            </ion-item>
+            <ion-item>
+              <ion-input
+                label="Violeta" labelPlacement="stacked" type="number" class="grano-violeta"
+                [value]="granoVioleta()"
+                (ionInput)="granoVioleta.set(numero($any($event.target).value))"
+              ></ion-input>
+            </ion-item>
+          </ion-list>
+
+          <h4 class="titulo-seccion">Indicador de fermentación</h4>
+          <ion-list inset="true" class="indicadores">
+            <ion-item>
+              <ion-label>Buena fermentación</ion-label>
+              <ion-note slot="end" class="pct-buena">
+                {{ porcentaje(granoBuena(), totalGrano()) }}%
+              </ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Ligera fermentación</ion-label>
+              <ion-note slot="end" class="pct-ligera">
+                {{ porcentaje(granoLigera(), totalGrano()) }}%
+              </ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Violeta</ion-label>
+              <ion-note slot="end" class="pct-violeta">
+                {{ porcentaje(granoVioleta(), totalGrano()) }}%
+              </ion-note>
+            </ion-item>
+          </ion-list>
+
+          <div class="fila-botones">
+            <ion-button
+              expand="block"
+              fill="outline"
+              [disabled]="problemasGrano().length > 0 || guardando()"
+              (click)="registrarGrano()"
+              class="registrar-grano"
+            >
+              Registrar corte de grano
+            </ion-button>
+          </div>
+        }
+      }
+
+      <!-- Humedad de cada secado, con su propio juego de lecturas -->
+      @if (etapa.calidad === 'humedad' || calSecDe(etapa.clave)) {
+        <h3 class="titulo-seccion">Datos de calidad</h3>
+        @if (calSecDe(etapa.clave); as q) {
+          <ion-list inset="true" class="info-humedad">
+            <ion-item>
+              <ion-label>Humedad 1 / 2 / 3</ion-label>
+              <ion-note slot="end">{{ q.humedad1 }} · {{ q.humedad2 }} · {{ q.humedad3 }}</ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Promedio de humedad</ion-label>
+              <ion-note slot="end" class="info-promedio">{{ q.promedio }}%</ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Número de granos</ion-label>
+              <ion-note slot="end">{{ q.granos ?? '—' }}</ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Índice de granos (g)</ion-label>
+              <ion-note slot="end" class="info-indice">{{ q.indice ?? '—' }}</ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Porcentaje de vanos</ion-label>
+              <ion-note slot="end" class="info-vanos">{{ q.vanosPct ?? '—' }}%</ion-note>
+            </ion-item>
+          </ion-list>
+        } @else if (etapa.calidad === 'humedad') {
+          <ion-list inset="true">
+            <ion-item>
+              <ion-input
+                label="Humedad 1" labelPlacement="stacked" type="number" inputmode="decimal"
+                class="humedad-1" [value]="humedad(etapa.clave, 'h1')"
+                (ionInput)="setHumedad(etapa.clave, 'h1', $any($event.target).value)"
+              ></ion-input>
+            </ion-item>
+            <ion-item>
+              <ion-input
+                label="Humedad 2" labelPlacement="stacked" type="number" inputmode="decimal"
+                class="humedad-2" [value]="humedad(etapa.clave, 'h2')"
+                (ionInput)="setHumedad(etapa.clave, 'h2', $any($event.target).value)"
+              ></ion-input>
+            </ion-item>
+            <ion-item>
+              <ion-input
+                label="Humedad 3" labelPlacement="stacked" type="number" inputmode="decimal"
+                class="humedad-3" [value]="humedad(etapa.clave, 'h3')"
+                (ionInput)="setHumedad(etapa.clave, 'h3', $any($event.target).value)"
+              ></ion-input>
+            </ion-item>
+            <ion-item>
+              <ion-input
+                label="Número de granos" labelPlacement="stacked" type="number"
+                class="num-granos" [value]="humedad(etapa.clave, 'granos')"
+                (ionInput)="setHumedad(etapa.clave, 'granos', $any($event.target).value)"
+              ></ion-input>
+            </ion-item>
+            <ion-item>
+              <ion-input
+                label="Granos vanos (gramos)" labelPlacement="stacked" type="number"
+                inputmode="decimal"
+                class="granos-vanos" [value]="humedad(etapa.clave, 'vanosG')"
+                (ionInput)="setHumedad(etapa.clave, 'vanosG', $any($event.target).value)"
+              ></ion-input>
+            </ion-item>
+          </ion-list>
+
+          <h4 class="titulo-seccion">Indicadores</h4>
+          <ion-list inset="true" class="indicadores">
+            <ion-item>
+              <ion-label>Promedio de humedad</ion-label>
+              <ion-note slot="end" class="ind-promedio">
+                {{ promedioHumedad(etapa.clave) }}%
+              </ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Índice de granos (g)</ion-label>
+              <ion-note slot="end" class="ind-indice">{{ indiceGrano(etapa.clave) }}</ion-note>
+            </ion-item>
+            <ion-item>
+              <ion-label>Porcentaje de vanos</ion-label>
+              <ion-note slot="end" class="ind-vanos">{{ porcentajeVanos(etapa.clave) }}%</ion-note>
+            </ion-item>
+          </ion-list>
+          <p class="nota-muestra">
+            El índice y el porcentaje salen de la muestra de {{ muestraG }} g.
+          </p>
+
+          <div class="fila-botones">
+            <ion-button
+              expand="block"
+              fill="outline"
+              [disabled]="!puedeRegistrarHumedad(etapa.clave)"
+              (click)="registrarHumedad(etapa.clave)"
+              [attr.data-humedad]="etapa.clave"
+              class="registrar-humedad"
+            >
+              Registrar datos de calidad
+            </ion-button>
+          </div>
+        }
+      }
+    }
+
+    <!-- ---------- Ventana 5: peso final ---------- -->
+    @if (etapa.clave === 'resultado') {
+      <div class="banner info">
+        Registrar el peso final <strong>cierra el registro</strong>.
+      </div>
+      <ion-list inset="true">
+        <ion-item>
+          <ion-input
+            label="Peso final (lb)"
+            labelPlacement="stacked"
+            type="number"
+            inputmode="decimal"
+            class="peso-final"
+            [value]="pesoFinal()"
+            (ionInput)="pesoFinal.set(numero($any($event.target).value))"
+          ></ion-input>
+        </ion-item>
+      </ion-list>
+      <div class="fila-botones">
+        <ion-button
+          expand="block"
+          [disabled]="!puedeCerrar()"
+          (click)="cerrar()"
+          class="cerrar-registro"
+        >
+          <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+          Registrar peso y cerrar
+        </ion-button>
+      </div>
+    }
+
+    <!-- Resumen de lo que lleva el registro, siempre a la vista -->
+    <h3 class="titulo-seccion">Estado de las etapas</h3>
+    <ion-list inset="true" class="resumen-etapas">
+      @for (e of etapasDef; track e.clave) {
+        @if (e.clave !== 'resultado') {
+          <ion-item button="true" (click)="irA($index)" [class.actual]="etapa.clave === e.clave">
+            <ion-label>{{ e.nombre }}</ion-label>
+            <ion-note slot="end">
+              @if (etapaHecha(e.clave)) {
+                Registrada
+              } @else {
+                Sin registrar
+              }
+            </ion-note>
+          </ion-item>
+        }
+      }
+    </ion-list>
+  }
+</ion-content>
+
+@if (vista() === 'detalle') {
+  <ion-footer>
+    <app-barra-pasos
+      [indice]="paso()"
+      [total]="etapasDef.length"
+      [etiqueta]="etiquetaPaso()"
+      (anterior)="anterior()"
+      (siguiente)="siguiente()"
+    ></app-barra-pasos>
+  </ion-footer>
+}
+
+<ion-modal
+  class="selector-flotante"
+  [style.--height]="alturaSelector()"
+  [isOpen]="selectorAbierto()"
+  (ionModalDidDismiss)="cerrarSelector()"
+>
+  <ng-template>
+    <app-selector
+      [titulo]="selectorTitulo()"
+      [opciones]="selectorOpciones()"
+      [seleccion]="selectorSeleccion()"
+      [multiple]="selectorMultiple()"
+      [vacioTexto]="selectorVacio()"
+      [conBuscador]="selectorBuscador()"
+      (confirmar)="onSeleccion($event)"
+      (cambio)="onCambio($event)"
+      (cerrar)="cerrarSelector()"
+    ></app-selector>
+  </ng-template>
+</ion-modal>

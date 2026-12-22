@@ -41,7 +41,7 @@ $(function () {
                     $("#save-and-go-back-button").closest(".ui-dialog")
                       .length === 0
                   ) {
-                    window.location = data.success_list_url;
+                    window.location = window.volverGuardado ? window.volverGuardado(data) : data.success_list_url;
                   } else {
                     $(".ui-dialog-content").dialog("close");
                     new PNotify({
@@ -77,7 +77,7 @@ $(function () {
             error: function () {
               new PNotify({
                 title: "¡Algo ha salido mal!",
-                text: data.error_message,
+                text: message_update_error,
                 type: "error",
               });
             },

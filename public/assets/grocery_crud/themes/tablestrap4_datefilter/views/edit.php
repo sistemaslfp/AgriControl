@@ -2,7 +2,7 @@
 	$this->set_css($this->default_theme_path.'/tablestrap4/css/datatables.min.css');
 
     $this->set_js_lib($this->default_javascript_path.'/jquery_plugins/jquery.form.min.js');
-	$this->set_js_config($this->default_theme_path.'/tablestrap4/js/datatables-edit.js');
+	$this->set_js_config($this->default_theme_path.'/tablestrap4/js/datatables-edit.js?v='.@filemtime(FCPATH.$this->default_theme_path.'/tablestrap4/js/datatables-edit.js'));
 	$this->set_css($this->default_css_path.'/ui/simple/'.grocery_CRUD::JQUERY_UI_CSS);
 	$this->set_js_lib($this->default_javascript_path.'/jquery_plugins/ui/'.grocery_CRUD::JQUERY_UI_JS);
 

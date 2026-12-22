@@ -1,0 +1,139 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-title>LAgricontrol</ion-title>
+    <ion-buttons slot="end">
+      <!--
+        Estado del SERVIDOR, no de internet: el dato que el supervisor
+        necesita antes de irse del campo es si lo que cargó ya llegó, y en la
+        finca no hay internet ni hace falta.
+      -->
+      <ion-icon
+        [name]="sync.servidorAlcanzable() === false ? 'cloud-offline-outline' : 'cloud-outline'"
+        [class.offline]="sync.servidorAlcanzable() === false"
+        class="icono-red"
+        aria-label="Estado del servidor"
+      ></ion-icon>
+      <ion-button (click)="abrirConfiguracion()" aria-label="Configuración">
+        <ion-icon slot="icon-only" name="settings-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+
+  <!-- Barra de estado de sincronización -->
+  <ion-toolbar class="barra-sync">
+    <div class="estado-sync">
+      @if (sync.enviando()) {
+        <ion-spinner name="dots" class="spinner-chico"></ion-spinner>
+        <span>Sincronizando…</span>
+      } @else if (totalSinSincronizar() > 0) {
+        <span>
+          <strong>{{ totalSinSincronizar() }}</strong>
+          registro(s) sin sincronizar
+          @if (sync.proximoReintentoMs(); as prox) {
+            · reintento {{ prox | date: 'HH:mm:ss' }}
+          }
+        </span>
+        <ion-button size="small" fill="clear" (click)="sincronizarAhora()">
+          Sincronizar ahora
+        </ion-button>
+      } @else {
+        <span>
+          Cola al día
+          @if (config.lastSyncOkAt(); as ultima) {
+            · última sync {{ ultima | date: 'dd/MM HH:mm' }}
+          }
+        </span>
+      }
+    </div>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding">
+  @if (!catalogos.disponibles()) {
+    <div class="aviso-catalogos">
+      Sin catálogos descargados los módulos de captura quedan bloqueados.
+      Toca <strong>Actualizar Maestros</strong> con conexión al servidor.
+    </div>
+  }
+
+  @if (actualizacion.disponible(); as v) {
+    <div class="aviso-actualizacion">
+      <ion-icon name="arrow-up-circle-outline"></ion-icon>
+      <div class="texto">
+        <strong>Versión {{ v.version_name }} disponible</strong>
+        @if (actualizacion.progreso(); as pct) {
+          <span>Descargando… {{ pct }} %</span>
+        } @else if (actualizacion.progreso() === 0) {
+          <span>Descargando…</span>
+        } @else {
+          <span>Tienes la {{ actualizacion.instalada().versionName }}. Tus registros se conservan.</span>
+        }
+      </div>
+      <ion-button
+        size="small"
+        [disabled]="actualizacion.progreso() !== null"
+        (click)="actualizarApp()"
+      >Actualizar</ion-button>
+    </div>
+  }
+
+  @if (catalogos.hayModificaciones() && catalogos.disponibles()) {
+    <div class="aviso-maestros">
+      <ion-icon name="cloud-download-outline"></ion-icon>
+      <div class="texto">
+        <strong>Hay modificaciones en los maestros</strong>
+        <span>Personal, lotes, módulos o subtareas cambiaron en el servidor.</span>
+      </div>
+      <ion-button size="small" [disabled]="catalogos.actualizando()" (click)="actualizarMaestros()"
+        >Actualizar</ion-button
+      >
+    </div>
+  }
+
+  <div class="grilla-menu">
+    @for (celda of celdas; track celda.titulo) {
+      <button
+        class="celda"
+        [class.deshabilitada]="!celda.habilitada"
+        [class.ancha]="celda.ancha"
+        (click)="onCelda(celda)"
+      >
+        <ion-icon [name]="celda.icono"></ion-icon>
+        <span>{{ celda.titulo }}</span>
+        <!--
+          Las dos cuentas en la misma celda, como en el chip de la pantalla:
+          pendientes en rojo porque piden acción, enviados en gris porque no.
+        -->
+        @if (celda.accion === 'registros') {
+          <div class="badges-registros">
+            @if (totalSinSincronizar() > 0) {
+              <ion-badge color="danger">{{ totalSinSincronizar() }}</ion-badge>
+            }
+            @if (sync.conteo().rechazados > 0) {
+              <ion-badge color="danger">{{ sync.conteo().rechazados }} rech.</ion-badge>
+            }
+            @if (sync.conteo().enviados > 0) {
+              <ion-badge color="medium">{{ sync.conteo().enviados }}</ion-badge>
+            }
+          </div>
+        }
+        @if (celda.accion === 'maestros' && catalogos.actualizando()) {
+          <ion-spinner name="crescent" class="spinner-celda"></ion-spinner>
+        } @else if (celda.accion === 'maestros' && catalogos.hayModificaciones()) {
+          <span class="punto-maestros" aria-label="Hay modificaciones en los maestros"></span>
+        }
+      </button>
+    }
+  </div>
+</ion-content>
+
+<ion-footer>
+  <ion-toolbar>
+    <div class="pie-version">
+      LAgricontrol v{{ actualizacion.instalada().versionName }}
+      @if (config.deviceAlias(); as alias) {
+        · {{ alias }}
+      }
+    </div>
+  </ion-toolbar>
+</ion-footer>

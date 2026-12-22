@@ -52,15 +52,32 @@ class Modulo extends Public_controller {
 
 			$crud->set_relation('lote_id','z_lote', 'lote');
 			
-			$group = $this->ion_auth->get_users_groups()->row()->id;
+			// BORRAR UN MODULO NO SE PERMITE, NI SIQUIERA AL ADMIN.
+			//
+			// Antes solo se le quitaba al grupo != 1, y el resultado esta en
+			// los datos: 3.119 filas de z_tabla_am (2,75%) apuntan a modulos
+			// que ya no existen -- se borraron y la columna `modulos`, que es
+			// texto separado por comas, no tenia como impedirlo. Lo mismo vale
+			// ahora para lfp_am.modulos.
+			//
+			// La baja se hace con `estado` = Inactivo, que ya existe en esta
+			// misma pantalla: el modulo desaparece de los catalogos que sirve
+			// /v4/catalogos y de los selectores de la app, pero los registros
+			// historicos siguen apuntando a algo.
+			$crud->unset_delete();
 
-		
-			if ($group != 1 ) {
-				$crud->unset_delete();
-			}
+			acceso_exigir('maestras');
 
-			if ($group != 1 && $group != 2) {
-				redirect('/', 'refresh');
+			if (acceso_fincas() !== null) {
+				acceso_crud($crud, 'z_modulo', '{t}.lote_id IN (SELECT id FROM z_lote WHERE finca_id = {f})');
+				if (acceso_finca() !== null) {
+					$crud->set_relation('lote_id', 'z_lote', 'lote', array('finca_id' => acceso_finca()));
+				} else {
+					// Varias haciendas: "Lote 5" existe en las dos, se muestra con la finca.
+					$crud->set_primary_key('id', 'vw_util_finca_lotes'); // vista: GC no ve la PK sola
+					$crud->set_relation('lote_id', 'vw_util_finca_lotes', '{nombre_finca} - Lote {lote}', 'id IN (' . acceso_lotes_sql() . ')');
+				}
+				acceso_validar_lote($crud, 'lote_id');
 			}
 
 			

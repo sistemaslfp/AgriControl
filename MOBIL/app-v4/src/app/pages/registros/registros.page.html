@@ -1,0 +1,217 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-back-button defaultHref="/menu" text=""></ion-back-button>
+    </ion-buttons>
+    <ion-title>Registros</ion-title>
+    <ion-buttons slot="end">
+      <!--
+        Fuerza el envío de la cola, no sólo recarga la lista. En la app vieja
+        este icono solo refrescaba la grilla y no había forma de empujar la
+        sincronización a mano.
+      -->
+      <!-- La clase es para las pruebas: `ion-button` se come el aria-label en
+           su shadow DOM y no se lo puede localizar por ahi. El aria-label se
+           mantiene igual, que es lo que lee un lector de pantalla. -->
+      <ion-button
+        class="sincronizar"
+        (click)="sincronizar()"
+        [disabled]="enviando()"
+        aria-label="Sincronizar ahora"
+      >
+        @if (enviando()) {
+          <ion-spinner name="crescent"></ion-spinner>
+        } @else {
+          <ion-icon slot="icon-only" name="refresh-outline"></ion-icon>
+        }
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+
+  <ion-toolbar>
+    <ion-segment
+      [value]="vista()"
+      (ionChange)="cambiarVista($any($event.detail.value))"
+    >
+      <ion-segment-button value="pendientes">
+        <ion-label>Pendientes ({{ cuentas().pendientes }})</ion-label>
+      </ion-segment-button>
+      <ion-segment-button value="enviados">
+        <!--
+          Cuenta los RECHAZADOS: viven en esta pestaña. Y si hay alguno se dice
+          aparte, porque es el único estado que necesita que alguien haga algo.
+        -->
+        <ion-label>
+          Enviados ({{ cuentas().enviados }})
+          @if (cuentas().rechazados > 0) {
+            <span class="rechazados-aviso">{{ cuentas().rechazados }} rechazado(s)</span>
+          }
+        </ion-label>
+      </ion-segment-button>
+    </ion-segment>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding">
+  <!--
+    El estado real de la cola, en una frase. La app vieja mostraba
+    "Próxima Sincronización: 09:05:48" a las 11:54 — una hora fija no puede
+    decir la verdad cuando el temporizador se cuelga.
+  -->
+  <div
+    class="banner"
+    [class.aviso]="servidorAlcanzable() === false"
+    [class.info]="servidorAlcanzable() !== false"
+  >
+    {{ estadoCola() }}
+    @if (ultimoError()) {
+      <p class="pendiente">Último error: {{ ultimoError() }}</p>
+    }
+  </div>
+
+  @if (cargando()) {
+    <div class="banner info"><ion-spinner name="crescent"></ion-spinner> Cargando…</div>
+  } @else if (tarjetas().length === 0) {
+    <div class="banner info sin-registros">
+      @if (vista() === 'pendientes') {
+        No hay nada esperando para enviarse. Todo lo capturado llegó al servidor.
+      } @else {
+        Todavía no hay registros enviados. Se conservan 30 días desde el ACK.
+      }
+    </div>
+  } @else {
+    <!-- Una categoria por modulo (Kevin, 2026-09-28), plegable. -->
+    @for (sec of secciones(); track sec.cat) {
+    <ion-list inset="true" class="seccion-registros" [attr.data-cat]="sec.cat">
+      <ion-item
+        class="categoria-registros"
+        lines="full"
+        button="true"
+        [detail]="false"
+        (click)="alternar(sec)"
+        [attr.aria-expanded]="abierta(sec)"
+      >
+        <ion-icon
+          slot="start"
+          [name]="abierta(sec) ? 'chevron-down-outline' : 'chevron-forward-outline'"
+        ></ion-icon>
+        <ion-label>
+          <strong class="nombre-categoria">{{ sec.etiqueta }}</strong>
+        </ion-label>
+        @if (sec.rechazados > 0) {
+          <ion-note slot="end" color="danger" class="rechazados-categoria">
+            {{ sec.rechazados }} rechazado(s)
+          </ion-note>
+        }
+        <ion-note slot="end" class="cuenta-categoria">{{ sec.registros }}</ion-note>
+      </ion-item>
+      @if (abierta(sec)) {
+      @for (t of sec.tarjetas; track t.clave) {
+        <ion-item
+          class="tarjeta-registro"
+          lines="full"
+          button="true"
+          detail="true"
+          (click)="abrirDetalle(t)"
+        >
+          <ion-icon
+            slot="start"
+            [name]="iconoDe(t.estado)"
+            [color]="colorDe(t.estado)"
+            [attr.aria-label]="textoDe(t.estado)"
+          ></ion-icon>
+          <ion-label>
+            <strong>{{ t.titulo }} · {{ t.lote }}</strong>
+            @if (t.labor) {
+              <p class="labor">{{ t.labor }}</p>
+            }
+            @if (t.personas) {
+              <p>{{ t.personas }}</p>
+            }
+            <p class="fecha">{{ t.fecha }}</p>
+
+            <p [style.color]="'var(--ion-color-' + colorDe(t.estado) + ')'">
+              {{ textoDe(t.estado) }}
+              @if (t.registros.length > 1) {
+                · {{ t.registros.length }} registros
+              }
+              @if (t.estado === 'PENDIENTE' && t.registros[0].intentos > 0) {
+                · {{ t.registros[0].intentos }} intento(s)
+              }
+            </p>
+
+            <!-- El motivo del rechazo va A LA VISTA, no detrás de un detalle:
+                 es lo único que le dice al supervisor qué corregir. -->
+            @if (t.motivo) {
+              <p class="motivo-rechazo">{{ t.motivo }}</p>
+            }
+
+            <!-- El UUID no va aquí: no le dice nada a quien mira la lista. Sigue
+                 siendo la única forma de rastrear un registro entre el teléfono
+                 y el servidor -- por eso vive en Detalle Registro, que se abre
+                 tocando la tarjeta. -->
+          </ion-label>
+
+          <!--
+            Un rechazado necesita que alguien haga algo: corregirlo en la
+            pantalla de su modulo, o sacarlo de la cola. Un pendiente solo se
+            puede descartar; un enviado, nada.
+          -->
+          @if (corregible(t)) {
+            <ion-button
+              slot="end"
+              fill="clear"
+              color="primary"
+              class="corregir"
+              (click)="$event.stopPropagation(); corregir(t)"
+              [attr.aria-label]="'Corregir ' + t.lote + ' ' + t.labor"
+            >
+              <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+            </ion-button>
+          }
+          @if (t.estado === 'PENDIENTE' || t.estado === 'RECHAZADO') {
+            <ion-button
+              slot="end"
+              fill="clear"
+              color="danger"
+              class="descartar"
+              (click)="$event.stopPropagation(); descartar(t)"
+              [attr.aria-label]="'Descartar ' + t.lote + ' ' + t.labor"
+            >
+              <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+            </ion-button>
+          }
+        </ion-item>
+      }
+      }
+    </ion-list>
+    }
+  }
+
+  @if (vista() === 'pendientes' && tarjetas().length > 0) {
+    <div class="banner info">
+      Un registro pendiente se reintenta solo.
+    </div>
+  }
+</ion-content>
+
+<!--
+  Detalle Registro: el payload campo por campo, con el UUID. Ventana
+  flotante, no una pantalla nueva -- mismo patron que el selector de PM/AM.
+  Altura fija por porcentaje y no calculada como en `selector-flotante`: aquí
+  el contenido es de largo variable (1 a N registros, cada uno con su lista
+  de campos) y lo que importa es que entre scroll, no que la ventana quede a
+  medida.
+-->
+<ion-modal
+  class="detalle-flotante"
+  [isOpen]="detalleTarjeta() !== null"
+  (ionModalDidDismiss)="cerrarDetalle()"
+>
+  <ng-template>
+    <app-detalle-registro
+      [tarjeta]="detalleTarjeta()"
+      (cerrar)="cerrarDetalle()"
+    ></app-detalle-registro>
+  </ng-template>
+</ion-modal>

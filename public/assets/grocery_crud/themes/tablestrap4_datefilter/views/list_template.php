@@ -3,6 +3,7 @@
 	$this->set_css($this->default_theme_path.'/tablestrap4/css/pnotify.custom.min.css');
 	$this->set_css($this->default_theme_path.'/tablestrap4/css/datatables.min.css');
 	$this->set_css($this->default_theme_path.'/tablestrap4/extras/TableTools/media/css/TableTools.css');
+	$this->set_css($this->default_theme_path.'/tablestrap4/css/espera.css?v='.@filemtime(FCPATH.$this->default_theme_path.'/tablestrap4/css/espera.css'));
 	$this->set_js_lib($this->default_javascript_path.'/'.grocery_CRUD::JQUERY);
 
     if ($dialog_forms) {
@@ -16,7 +17,8 @@
 	$this->set_js_lib($this->default_theme_path.'/tablestrap4/js/dataTables.bootstrap4.min.js');
 
 	$this->set_js($this->default_theme_path.'/tablestrap4/js/pnotify.custom.min.js');
-	$this->set_js($this->default_theme_path.'/tablestrap4/js/datatables.js');
+	// ?v= para que el navegador no siga usando una copia vieja cuando cambia este archivo.
+	$this->set_js($this->default_theme_path.'/tablestrap4/js/datatables.js?v='.@filemtime(FCPATH.$this->default_theme_path.'/tablestrap4/js/datatables.js'));
 	$this->set_js($this->default_theme_path.'/tablestrap4/extras/TableTools/media/js/ZeroClipboard.js');
 	$this->set_js($this->default_theme_path.'/tablestrap4/extras/TableTools/media/js/TableTools.min.js');
 ?>
@@ -116,38 +118,28 @@
 						$dateFrom = date("Y-m-d", strtotime($dateFrom) );
 						$dateTo = date("Y-m-d", strtotime($dateTo) );
 						$url_exportar = $export_url.'/fechaDesde/'.$dateFrom.'/fechaHasta/'.$dateTo;
-						$url_imprimir = $print_url.'/fechaDesde/'.$dateFrom.'/fechaHasta/'.$dateTo;
 						if(isset($id_finca) && $id_finca > 0){
 							$url_exportar .= '/finca/'. $id_finca;
-							$url_imprimir .= '/finca/'. $id_finca;
 						}
 					} else {
 						$url_exportar = $export_url;
-						$url_imprimir = $print_url;
 					}
 					
 					// if(isset($id_finca)){
 					//     if($id_finca > 0) {
     				// 		$url_exportar = $export_url.'/fecha/'.$fecha_filtro.'/id_finca/'.$id_finca;
-    				// 		$url_imprimir = $print_url.'/fecha/'.$fecha_filtro.'/id_finca/'.$id_finca;
 					//     }
 					// } else {
 					// 	$url_exportar = $export_url;
-					// 	$url_imprimir = $print_url;
 					// }					
 
+					$url_exportar .= filtros_query();
 				?>
 				<!--/PLY-HS00000002 - Hack para filtrar la exportación a Excel -->
 
 					<a role="button" class="add_button btn btn-dark" href="<?php echo $url_exportar?>">
 						<i class="fa fa-download"></i>
 						<?php echo $this->l('list_export');?>
-					</a>
-				<?php }?>
-				<?php if(!$unset_export){?>
-					<a role="button" class="add_button btn btn-dark" href="<?php echo $url_imprimir?>">
-						<i class="fa fa-print"></i>
-						<?php echo $this->l('list_print');?>
 					</a>
 				<?php }?>
 

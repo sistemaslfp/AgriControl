@@ -1,0 +1,269 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-back-button defaultHref="/menu" text=""></ion-back-button>
+    </ion-buttons>
+    <ion-title>Configuración</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding">
+  <!-- ================= Servidor ================= -->
+  <h2 class="titulo-seccion">Servidor</h2>
+  <ion-list inset="true">
+    <ion-item>
+      <ion-input
+        label="URL base de la API"
+        labelPlacement="stacked"
+        placeholder="https://servidor.com/v4"
+        inputmode="url"
+        autocapitalize="off"
+        [(ngModel)]="url"
+      ></ion-input>
+    </ion-item>
+    <ion-item lines="none">
+      <ion-note>
+        URL completa, incluyendo <code>/v4</code>
+      </ion-note>
+    </ion-item>
+  </ion-list>
+
+  <div class="fila-botones">
+    <ion-button fill="outline" (click)="probarConexion()" [disabled]="probando()">
+      @if (probando()) {
+        <ion-spinner name="crescent" class="spinner-boton"></ion-spinner>
+      } @else {
+        Probar conexión
+      }
+    </ion-button>
+  </div>
+
+  @if (resultadoPrueba(); as prueba) {
+    @if (prueba.ok) {
+      <div class="resultado ok">
+        <ion-icon name="checkmark-circle-outline"></ion-icon>
+        <div>
+          Servidor respondió.<br />
+          Hora del servidor: <strong>{{ prueba.serverTime }}</strong><br />
+          Desfase con este equipo: <strong>{{ prueba.offsetSeconds }} s</strong>
+        </div>
+      </div>
+    } @else {
+      <div class="resultado error">
+        <ion-icon name="close-circle-outline"></ion-icon>
+        <div>No se alcanzó el servidor: {{ prueba.error }}</div>
+      </div>
+    }
+  }
+
+  <!--
+    Diagnóstico de ruteo. Va SIEMPRE que se haya probado, salga bien o mal:
+    cuando sale bien confirma por dónde salió, y cuando sale mal es lo primero
+    que hay que mirar antes de culpar al servidor.
+  -->
+  @if (red(); as r) {
+    <div class="resultado info">
+      <div>
+        Salió por: <strong>{{ r.transporte }}</strong>
+        @if (r.ip) { · IP de este equipo: <strong>{{ r.ip }}</strong> }
+        <br />
+        @if (r.atado) {
+          Proceso atado a esa red.
+        } @else {
+          No se pudo atar el proceso a la red local{{ r.motivo ? ': ' + r.motivo : '' }}.
+        }
+        @if (!r.validada) {
+          <br />Esa red no tiene salida a internet — <em>normal en la finca</em>, no
+          impide enviar.
+        }
+      </div>
+    </div>
+  }
+
+  <!-- ================= Dispositivo ================= -->
+  <h2 class="titulo-seccion">Dispositivo</h2>
+  <ion-list inset="true">
+    <ion-item>
+      <ion-input
+        label="Alias del dispositivo"
+        labelPlacement="stacked"
+        placeholder="TABLET-BELLITA-02"
+        autocapitalize="characters"
+        [(ngModel)]="alias"
+      ></ion-input>
+    </ion-item>
+  </ion-list>
+
+  @if (clock.syncedAt(); as sincronizado) {
+    <p class="nota-reloj">
+      Reloj sincronizado por última vez: {{ sincronizado | date: 'dd/MM/yyyy HH:mm' }}
+      (desfase {{ clock.offsetSeconds() ?? 0 }} s)
+    </p>
+  } @else {
+    <p class="nota-reloj advertencia">
+      Este equipo nunca sincronizó la hora con el servidor: sus registros
+      viajarán marcados como no verificables hasta la primera conexión.
+    </p>
+  }
+
+  <!-- ================= Valores por defecto ================= -->
+  <h2 class="titulo-seccion">Valores por defecto</h2>
+  <ion-list inset="true">
+    <ion-item button="true" detail="true" (click)="abrirFincaDefecto()">
+      <ion-label>
+        Finca
+        <p>{{ fincaDefecto()?.nombre ?? 'Se elige en cada registro' }}</p>
+      </ion-label>
+      @if (fincaDefecto()) {
+        <ion-button
+          slot="end"
+          fill="clear"
+          color="medium"
+          (click)="limpiarFincaDefecto(); $event.stopPropagation()"
+          aria-label="Quitar la finca por defecto"
+        >
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      }
+    </ion-item>
+    <ion-item button="true" detail="true" (click)="abrirCultivoDefecto()">
+      <ion-label>
+        Cultivo
+        <p>{{ cultivoDefecto()?.nombre ?? 'Se elige en cada registro' }}</p>
+      </ion-label>
+      @if (cultivoDefecto()) {
+        <ion-button
+          slot="end"
+          fill="clear"
+          color="medium"
+          (click)="limpiarCultivoDefecto(); $event.stopPropagation()"
+          aria-label="Quitar el cultivo por defecto"
+        >
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      }
+    </ion-item>
+  </ion-list>
+
+  <div class="fila-botones">
+    <ion-button expand="block" (click)="guardar()">Guardar</ion-button>
+  </div>
+
+  <!-- ================= Ventanas de retroactividad ================= -->
+  <h2 class="titulo-seccion">Días hacia atrás por módulo</h2>
+  <p class="nota-seccion">
+    Cuántos días atrás abre el calendario de cada pantalla sin pedir nada. Para
+    ir más atrás siempre está el interruptor "Estoy cargando un día anterior",
+    que pide escribir el motivo. Estos números no bloquean: sólo deciden a
+    partir de dónde hay que justificar.
+  </p>
+  <ion-list inset="true">
+    @for (m of modulosRetro; track m.clave) {
+      <ion-item>
+        <ion-input
+          [label]="m.nombre"
+          labelPlacement="stacked"
+          type="number"
+          inputmode="numeric"
+          min="0"
+          [max]="topeVentana"
+          [value]="diasDe(m.clave)"
+          (ionInput)="setDias(m.clave, $any($event.target).value)"
+        ></ion-input>
+        <ion-note slot="end" class="origen-ventana">
+          {{ esDelEquipo(m.clave) ? 'este equipo' : 'servidor' }}
+        </ion-note>
+      </ion-item>
+    }
+  </ion-list>
+
+  @if (errorVentanas()) {
+    <div class="banner alerta">{{ errorVentanas() }}</div>
+  }
+
+  @if (hayOverride()) {
+    <div class="banner info">
+      Los valores marcados "este equipo" ya no se actualizan con
+      <strong>Actualizar Maestros</strong>: mandan sobre lo que diga el
+      servidor hasta que los restaures.
+    </div>
+  }
+
+  <div class="fila-botones">
+    <ion-button expand="block" (click)="guardarVentanas()">Guardar días</ion-button>
+    <ion-button
+      expand="block"
+      fill="outline"
+      color="medium"
+      [disabled]="!hayOverride()"
+      (click)="restaurarVentanas()"
+    >
+      Restaurar los del servidor
+    </ion-button>
+  </div>
+
+  <!-- ================= Limpieza ================= -->
+  <h2 class="titulo-seccion">Limpieza de datos locales</h2>
+
+  <div class="conteos">
+    <span>Pendientes: <strong>{{ sync.conteo().pendientes + sync.conteo().enviando }}</strong></span>
+    <span>Enviados: <strong>{{ sync.conteo().enviados }}</strong></span>
+    <span>Rechazados: <strong>{{ sync.conteo().rechazados }}</strong></span>
+  </div>
+
+  @if (limpiezaBloqueada()) {
+    <div class="resultado error">
+      <ion-icon name="close-circle-outline"></ion-icon>
+      <div>
+        Limpieza bloqueada: hay
+        <strong>{{ sync.conteo().pendientes + sync.conteo().enviando }}</strong>
+        registro(s) sin sincronizar. Ningún borrado puede tocar registros que
+        todavía no llegaron al servidor.
+      </div>
+    </div>
+  } @else {
+    <ion-list inset="true">
+      <ion-item>
+        <ion-input
+          label='Escribe "ELIMINAR" para confirmar'
+          labelPlacement="stacked"
+          autocapitalize="characters"
+          [(ngModel)]="confirmacionEscrita"
+        ></ion-input>
+      </ion-item>
+    </ion-list>
+    <div class="fila-botones">
+      <ion-button
+        color="danger"
+        fill="outline"
+        (click)="limpiar()"
+        [disabled]="limpiando()"
+      >
+        <ion-icon slot="start" name="trash-outline"></ion-icon>
+        Eliminar enviados y rechazados
+      </ion-button>
+    </div>
+    <p class="nota-reloj">
+      Solo borra registros ya confirmados por el servidor o rechazados. Los
+      catálogos no se tocan.
+    </p>
+  }
+</ion-content>
+
+<ion-modal
+  class="selector-flotante"
+  [style.--height]="alturaSelector()"
+  [isOpen]="selectorAbierto()"
+  (ionModalDidDismiss)="cerrarSelector()"
+>
+  <ng-template>
+    <app-selector
+      [titulo]="selectorTitulo()"
+      [opciones]="selectorOpciones()"
+      [seleccion]="selectorSeleccion()"
+      vacioTexto="Descarga primero los maestros desde el menú."
+      (confirmar)="onSeleccion($event)"
+      (cerrar)="cerrarSelector()"
+    ></app-selector>
+  </ng-template>
+</ion-modal>

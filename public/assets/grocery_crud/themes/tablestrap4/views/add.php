@@ -2,7 +2,7 @@
 	$this->set_css($this->default_theme_path.'/tablestrap4/css/datatables.min.css');
 
     $this->set_js_lib($this->default_javascript_path.'/jquery_plugins/jquery.form.min.js');
-	$this->set_js_config($this->default_theme_path.'/tablestrap4/js/datatables-add.js');
+	$this->set_js_config($this->default_theme_path.'/tablestrap4/js/datatables-add.js?v='.@filemtime(FCPATH.$this->default_theme_path.'/tablestrap4/js/datatables-add.js'));
 	$this->set_css($this->default_css_path.'/ui/simple/'.grocery_CRUD::JQUERY_UI_CSS);
 	$this->set_js_lib($this->default_javascript_path.'/jquery_plugins/ui/'.grocery_CRUD::JQUERY_UI_JS);
 
@@ -55,7 +55,8 @@
 		<div class="panel-footer">
 			<input id="form-button-save" type='submit' value='<?php echo $this->l('form_save'); ?>' class='btn btn-success'/>
 			<?php if(!$this->unset_back_to_list) { ?>
-				<input type='button' value='<?php echo $this->l('form_save_and_go_back'); ?>' class='btn btn-success' id="save-and-go-back-button"/>
+				<?php /* Sin "Guardar y volver a la lista": la traduccion lo dejaba tambien
+				         como "Guardar" y se veian dos botones iguales (Kevin, 2026-10-14). */ ?>
 				<input type='button' value='<?php echo $this->l('form_cancel'); ?>' class='btn btn-warning' id="cancel-button" />
 			<?php }?>
 		</div>

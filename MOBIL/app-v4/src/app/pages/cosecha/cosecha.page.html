@@ -1,0 +1,462 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start">
+      <ion-back-button defaultHref="/menu" text=""></ion-back-button>
+    </ion-buttons>
+    <ion-title>Cosecha de Cacao</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="refrescar()" aria-label="Actualizar lista">
+        <ion-icon slot="icon-only" name="refresh-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+  <ion-toolbar>
+    <ion-segment [value]="vista()" (ionChange)="vista.set($any($event.detail.value))">
+      <ion-segment-button value="registro">
+        <ion-label>Registro</ion-label>
+      </ion-segment-button>
+      <ion-segment-button value="resumen">
+        <ion-label>Resumen</ion-label>
+      </ion-segment-button>
+    </ion-segment>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content
+  class="ion-padding"
+  appSwipePasos
+  (swipeSiguiente)="siguiente()"
+  (swipeAnterior)="anterior()"
+>
+  @if (vista() === 'resumen') {
+    <app-cosecha-resumen></app-cosecha-resumen>
+  } @else {
+  @if (sinHoraVerificada()) {
+    <div class="banner aviso">
+      Este equipo nunca sincronizó la hora con el servidor. Se puede capturar,
+      pero los registros viajan marcados como no verificables.
+    </div>
+  }
+
+  <!-- ============ Paso 0: encabezado + tareas de cosecha ============ -->
+  @if (paso() === 0) {
+    <ion-list inset="true">
+      <ion-item>
+        <ion-label>Fecha de cosecha</ion-label>
+        <ion-datetime-button slot="end" datetime="fechaCos"></ion-datetime-button>
+      </ion-item>
+      <ion-item>
+        <ion-label>Hora de cierre</ion-label>
+        <ion-datetime-button slot="end" datetime="horaCos"></ion-datetime-button>
+      </ion-item>
+      <ion-item button="true" detail="true" (click)="abrirFinca()">
+        <ion-label>
+          Finca
+          <p>{{ finca()?.nombre ?? 'Sin elegir' }}</p>
+        </ion-label>
+      </ion-item>
+      <ion-item button="true" detail="true" (click)="abrirResponsable()">
+        <ion-icon slot="start" name="person-outline"></ion-icon>
+        <ion-label>
+          Supervisor que cierra
+          <p>{{ responsable()?.nombre ?? 'Sin elegir' }}</p>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+
+    @if (evaluacion(); as ev) {
+      @if (ev.excedeRetroactividad && !retroJustificado()) {
+        <div class="banner alerta">
+          La fecha es de hace más de {{ ev.diasRetroactividad }} días.
+          Activa "Estoy cargando un día anterior" y explica el motivo.
+        </div>
+      }
+    }
+
+    <app-retroactivo
+      [dias]="evaluacion()?.diasRetroactividad ?? 7"
+      [(activo)]="retroactivo"
+      [(justificacion)]="justificacion"
+      ejemplo="Ej.: el pesaje quedó anotado y se subió después"
+    ></app-retroactivo>
+
+    <ion-modal [keepContentsMounted]="true">
+      <ng-template>
+        <ion-datetime
+          id="fechaCos"
+          presentation="date"
+          locale="es-EC"
+          [showDefaultButtons]="true"
+          doneText="Listo"
+          cancelText="Cancelar"
+          [value]="fecha()"
+          [min]="limites().min"
+          [max]="limites().max"
+          (ionChange)="setFecha($any($event.detail).value)"
+        ></ion-datetime>
+      </ng-template>
+    </ion-modal>
+    <ion-modal [keepContentsMounted]="true">
+      <ng-template>
+        <ion-datetime
+          id="horaCos"
+          presentation="time"
+          locale="es-EC"
+          [showDefaultButtons]="true"
+          doneText="Listo"
+          cancelText="Cancelar"
+          [value]="fecha() + 'T' + horaCierre() + ':00'"
+          (ionChange)="setHoraCierre($any($event.detail).value)"
+        ></ion-datetime>
+      </ng-template>
+    </ion-modal>
+
+    @for (d of otrosDias(); track d.fecha) {
+      <div class="banner aviso en-curso-dia">
+        Cosecha en curso sin enviar del {{ d.fecha }} ·
+        {{ d.personas }} {{ d.personas === 1 ? 'persona' : 'personas' }}
+        <ion-button size="small" fill="outline" (click)="irADia(d.fecha)">Ir</ion-button>
+      </div>
+    }
+
+    @if (huerfanos().length > 0) {
+      <div class="banner aviso huerfanos">
+        Cosecha en curso de tareas que no están en esta lista (otra finca, o ya
+        se cerraron en otro equipo):
+        <ul>
+          @for (b of huerfanos(); track b.amGuid + b.personalId) {
+            <li>
+              {{ b.asignacion.trabajador }} · {{ b.asignacion.lote }} · {{ b.asignacion.subtarea }}
+              <ion-button size="small" fill="clear" color="danger" (click)="descartarHuerfano(b)">
+                Descartar
+              </ion-button>
+            </li>
+          }
+        </ul>
+      </div>
+    }
+
+    <div class="cabecera-trabajador">
+      <h2 class="titulo-seccion">Tareas de cosecha sin cerrar</h2>
+      @if (cargandoLista()) {
+        <ion-spinner name="crescent" class="spinner-boton"></ion-spinner>
+      }
+    </div>
+
+    @if (errorLista(); as err) {
+      <div class="banner aviso">
+        <ion-icon name="cloud-offline-outline"></ion-icon>
+        {{ err }}
+      </div>
+    }
+
+    @if (!cargandoLista() && disponibles().length === 0) {
+      <div class="banner info">
+        No hay tareas de cosecha para el {{ fecha() }}.
+        @if (!listaDesdeServidor()) {
+          Solo se está viendo lo cargado en este equipo: con conexión pueden
+          aparecer tareas de otros equipos.
+        }
+      </div>
+    } @else {
+      <ion-list inset="true">
+        @for (g of grupos(); track g.clave) {
+          <ion-item button="true" detail="true" (click)="abrirPersonas(g)" class="tarea-am">
+            <ion-label>
+              <strong>
+                {{ g.lote }}@if (g.modulos) { · Mód. {{ g.modulos }} }
+              </strong>
+              <p>
+                {{ g.subtarea }}@if (g.horaApertura) {
+                  <span class="hora-apertura"> · abierta {{ g.horaApertura }}</span>
+                }
+              </p>
+              <p [class.con-eleccion]="elegidasDe(g).length > 0">
+                {{ resumenPersonas(g) }}
+              </p>
+              @if (enCurso(g); as t) {
+                <p class="en-curso">{{ t }}</p>
+              }
+              @if (g.soloLocal) {
+                <p class="pendiente">Cargada en este equipo, todavía sin enviar</p>
+              }
+            </ion-label>
+            @if (elegidasDe(g).length > 0) {
+              <ion-note slot="end" color="primary">
+                {{ elegidasDe(g).length }}/{{ g.asignaciones.length }}
+              </ion-note>
+            }
+          </ion-item>
+        }
+      </ion-list>
+    }
+
+    @if (enCorreccion()) {
+      <div class="banner aviso correccion">
+        Estás corrigiendo un registro que el servidor rechazó. Se reenvía con el
+        mismo identificador, así que no se duplica.
+        <ul>
+          @for (m of motivosCorreccion(); track m) {
+            <li>{{ m }}</li>
+          }
+        </ul>
+      </div>
+    }
+
+    <div class="banner info">
+      Este modulo cierra las tareas de cosecha en AM
+    </div>
+
+    @if (problemasEncabezado().length > 0) {
+      <div class="banner alerta">
+        <ul>
+          @for (p of problemasEncabezado(); track p) {
+            <li>{{ p }}</li>
+          }
+        </ul>
+      </div>
+    }
+  }
+
+  <!-- ==================== Sacos por persona ==================== -->
+  @if (paso() > 0 && paso() < indiceRevision()) {
+    @let i = indiceCierre();
+    @let c = elegidas()[i];
+
+    <h2 class="titulo-seccion">{{ c.asignacion.trabajador }}</h2>
+
+    <ion-list inset="true">
+      <ion-item lines="none">
+        <ion-label>
+          <p>Tarea de la mañana</p>
+          <strong>
+            {{ c.asignacion.lote }}@if (c.asignacion.modulos) {
+              · Mód. {{ c.asignacion.modulos }}
+            } · {{ c.asignacion.subtarea }}
+          </strong>
+        </ion-label>
+      </ion-item>
+      @let opciones = opcionesModulo(c);
+      @if (opciones.length === 1) {
+        <ion-item lines="none" class="modulos-persona">
+          <ion-label>
+            <p>Módulo</p>
+            <strong>{{ opciones[0].nombre }}</strong>
+          </ion-label>
+        </ion-item>
+      } @else if (opciones.length > 1) {
+        <ion-item button="true" detail="true" class="modulos-persona" (click)="abrirModulos(i)">
+          <ion-label>
+            Módulos que trabajó
+            <p [class.falta]="c.modulos.length === 0">{{ textoModulos(c) }}</p>
+          </ion-label>
+        </ion-item>
+        @if (c.modulos.length > 1) {
+          <ion-item lines="none">
+            <ion-note>Toca el módulo de cada saco para cambiarlo.</ion-note>
+          </ion-item>
+        }
+      }
+      <ion-item>
+        <ion-input
+          label="¿Cuántos sacos?"
+          labelPlacement="stacked"
+          type="number"
+          inputmode="numeric"
+          [value]="c.sacos.length"
+          (ionChange)="setCantidadSacos(i, $any($event.detail).value ?? '')"
+        ></ion-input>
+      </ion-item>
+      @for (s of c.sacos; track s.numero) {
+        <ion-item>
+          <ion-label slot="start" class="numero-saco">
+            Saco {{ s.numero < 10 ? '0' + s.numero : s.numero }}
+          </ion-label>
+          <ion-input
+            class="peso-saco"
+            type="number"
+            inputmode="decimal"
+            placeholder="libras"
+            [value]="s.libras"
+            (ionInput)="setLibras(i, s.numero, $any($event.target).value ?? '')"
+            [attr.aria-label]="'Libras del saco ' + s.numero"
+          ></ion-input>
+          @if (c.modulos.length > 1) {
+            @let m = moduloDeSaco(c, s);
+            <ion-chip
+              slot="end"
+              class="modulo-saco"
+              [outline]="m === null"
+              [color]="m === null ? 'warning' : 'primary'"
+              (click)="rotarModuloSaco(i, s.numero)"
+              [attr.aria-label]="'Módulo del saco ' + s.numero"
+            >
+              <ion-label>Mód. {{ nombreModulo(m) }}</ion-label>
+            </ion-chip>
+          }
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            (click)="quitarSaco(i, s.numero)"
+            [attr.aria-label]="'Quitar saco ' + s.numero"
+          >
+            <ion-icon slot="icon-only" name="remove-outline"></ion-icon>
+          </ion-button>
+        </ion-item>
+      }
+    </ion-list>
+
+    <div class="totales">
+      <span class="etiqueta">Total sacos</span>
+      <span class="valor">{{ totalSacos(i) }}</span>
+    </div>
+    <div class="totales">
+      <span class="etiqueta">Total libras</span>
+      <span class="valor">{{ totalPeso(i) }}</span>
+    </div>
+
+    <div class="fila-botones">
+      <ion-button expand="block" fill="outline" (click)="agregarSaco(i)">
+        <ion-icon slot="start" name="add-outline"></ion-icon>
+        Agregar saco
+      </ion-button>
+    </div>
+
+    <ion-list inset="true">
+      <ion-item>
+        <ion-input
+          label="Observaciones"
+          labelPlacement="stacked"
+          placeholder="Opcional"
+          [value]="c.observaciones"
+          (ionInput)="setObservaciones(i, $any($event.target).value ?? '')"
+        ></ion-input>
+      </ion-item>
+      <ion-item lines="none">
+        <ion-note>
+          Cierra a las {{ horaCierre() }}, la hora del encabezado. La hora de
+          inicio sale de la tarea AM, y el avance es la suma de estas libras.
+        </ion-note>
+      </ion-item>
+    </ion-list>
+
+    @if (problemasCierre(i).length > 0) {
+      <div class="banner alerta">
+        <ul>
+          @for (p of problemasCierre(i); track p) {
+            <li>{{ p }}</li>
+          }
+        </ul>
+      </div>
+    }
+  }
+
+  <!-- ==================== Revisión ==================== -->
+  @if (paso() === indiceRevision()) {
+    <h2 class="titulo-seccion">Revisar y enviar</h2>
+
+    <ion-list inset="true">
+      <ion-item lines="none">
+        <ion-label>
+          <p>Fecha y hora de cierre</p>
+          <strong>{{ fecha() }} · {{ horaCierre() }}</strong>
+        </ion-label>
+      </ion-item>
+      <ion-item lines="none">
+        <ion-label>
+          <p>Finca / Supervisor que cierra</p>
+          <strong>{{ finca()?.nombre ?? '—' }} · {{ responsable()?.nombre ?? '—' }}</strong>
+        </ion-label>
+      </ion-item>
+      <ion-item lines="none">
+        <ion-label>
+          <p>Totales</p>
+          <strong>
+            {{ elegidas().length }} tarea(s) ·
+            {{ totalSacosGeneral() }} saco(s) ·
+            {{ totalPesoGeneral() }} lb
+          </strong>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+
+    @for (c of elegidas(); track clave(c.asignacion)) {
+      <ion-list inset="true">
+        <ion-item button="true" detail="true" (click)="irA($index + 1)">
+          <ion-label>
+            <strong>{{ c.asignacion.trabajador }}</strong>
+            <p>
+              {{ c.asignacion.lote }}@if (c.asignacion.modulos) {
+                · Mód. {{ c.asignacion.modulos }}
+              } · {{ c.asignacion.subtarea }}
+            </p>
+            <p>{{ totalSacos($index) }} saco(s) · {{ totalPeso($index) }} lb</p>
+            @if (librasPorModulo($index).length > 0) {
+              <p class="por-modulo">
+                @for (x of librasPorModulo($index); track x.nombre) {
+                  <span>Mód. {{ x.nombre }}: {{ x.libras }} lb</span>
+                }
+              </p>
+            }
+          </ion-label>
+        </ion-item>
+      </ion-list>
+    }
+
+    <div class="banner info">
+      Cada registro de cosecha viaja como un registro propio por persona.
+    </div>
+
+    @if (problemas().length > 0) {
+      <div class="banner alerta">
+        <ul>
+          @for (p of problemas(); track p) {
+            <li>{{ p }}</li>
+          }
+        </ul>
+      </div>
+    }
+
+    <div class="fila-botones">
+      <ion-button expand="block" [disabled]="!puedeGuardar()" (click)="guardar()">
+        <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+        Cerrar {{ elegidas().length }} tarea(s)
+      </ion-button>
+    </div>
+  }
+  }
+</ion-content>
+
+@if (vista() === 'registro') {
+<ion-footer>
+  <app-barra-pasos
+    [indice]="paso()"
+    [total]="totalPasos()"
+    [etiqueta]="etiquetaPaso()"
+    (anterior)="anterior()"
+    (siguiente)="siguiente()"
+  ></app-barra-pasos>
+</ion-footer>
+}
+
+<ion-modal
+  class="selector-flotante"
+  [style.--height]="alturaSelector()"
+  [isOpen]="selectorAbierto()"
+  (ionModalDidDismiss)="cerrarSelector()"
+>
+  <ng-template>
+    <app-selector
+      [titulo]="selectorTitulo()"
+      [opciones]="selectorOpciones()"
+      [seleccion]="selectorSeleccion()"
+      [multiple]="selectorMultiple()"
+      [vacioTexto]="selectorVacio()"
+      [conBuscador]="selectorBuscador()"
+      (confirmar)="onSeleccion($event)"
+      (cambio)="onCambio($event)"
+      (cerrar)="cerrarSelector()"
+    ></app-selector>
+  </ng-template>
+</ion-modal>

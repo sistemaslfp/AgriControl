@@ -1,3 +1,7 @@
+<?php // Antes del contenido: al final de la pagina, el listado se veia primero sin estilos. ?>
+<?php foreach ($css_files as $file): ?>
+    <link type="text/css" rel="stylesheet" href="<?php echo $file; ?>" />
+<?php endforeach; ?>
 <!--<script>
     $(document).ready(function() {
     var table = $('.display').DataTable( {
@@ -15,9 +19,12 @@
     	    <span>Filtros Reporte:</span>
     		<form action="" method="get" id="amForm">
     		    <div style="float:left; display: inline; width:40%; padding-right: 20px;">
+                    <?php $fincasFiltro = isset($data['listadoFincas']) ? $data['listadoFincas'] : array(); ?>
+<?php if (count($fincasFiltro) != 1): ?>
                     <select name="id_finca" id="id_finca" style="width: 100%; float: left; min-height: 35px; padding: 6px 12px">
                         <?php 
-                        $listadoFincas = $data['listadoFincas'];
+                        $listadoFincas = $fincasFiltro;
+                        $IdFinca = 0;
                         if (isset($_GET["id_finca"])){   
                             $IdFinca = $_GET["id_finca"];
                         }
@@ -26,7 +33,11 @@
                             echo '<option value="'.$key.'" '.$selectedAtt.'>'.$value.'</option>';
                         }
                         ?>
-                    </select>		        
+                    </select>
+                    <?php else: ?>
+                    <input type="hidden" name="id_finca" id="id_finca" value="<?= key($fincasFiltro) ?>">
+                    <strong style="line-height: 35px">Hacienda: <?= htmlspecialchars(current($fincasFiltro), ENT_QUOTES, 'UTF-8') ?></strong>
+                    <?php endif; ?>		        
     		    </div>
                 <div style="float:left; display: inline; width:10%">
                     <div>
@@ -42,6 +53,7 @@
                 <div style="clear:both;"></div>
                 <label>Hasta</label>
                 </div>
+                <?php if (!empty($data['filtros'])) { $this->load->view('Crud/_filtros', array('filtros' => $data['filtros'])); } ?>
                 <div style="float:left; display: inline; width:10%">
                     <button type="submit" style="min-height: 35px; margin: 0 5px; background-color: #1aa4de; color: white; padding: 4px 10px">
                         <i class="fa fa-filter"></i>
@@ -51,6 +63,7 @@
                     <!--<input type="submit" value="📑 Filtrar" style="min-height: 35px; margin: 0 5px; background-color: #1aa4de; color: white; padding: 4px 10px"/>--> 
                 </div>
     		</form>
+        <?php $this->load->view('Crud/_limite_fechas'); ?>
     	</div>
     	<!-- / PLY-HS00000001 - Filtro de reporte-->
     
@@ -60,7 +73,3 @@
         <script src="<?php echo $file; ?>"></script>
     <?php endforeach; ?>
 
-
-    <?php foreach($css_files as $file): ?>
-	<link type="text/css" rel="stylesheet" href="<?php echo $file; ?>" />
-    <?php endforeach; ?>

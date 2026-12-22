@@ -26,7 +26,7 @@ class AM extends Public_controller {
 
         //$crud->set_theme('tablestrap4_datefilter');
         $crud->set_theme('tablestrap4_datefilter');
-        $crud->set_table('vw_reporte_am_base');
+        $crud->set_table('vw_lfp_reporte_am_base');
         $crud->set_primary_key('operario');
         $crud->set_subject('AM');
         $crud->unset_jquery();  
@@ -36,7 +36,8 @@ class AM extends Public_controller {
         $crud->unset_read();
         
         $crud->display_as('modulos', 'M&oacute;dulos')
-        ->display_as('operario', 'Trabajador');
+        ->display_as('operario', 'Trabajador')
+        ->display_as('estado_trabajador', 'Estado');
         
         // Mostrar los nombres de los m��dulos en lugar de sus id
         $this->db->select('id, modulo');
@@ -51,7 +52,7 @@ class AM extends Public_controller {
         
         // fin de c��digo para Mostrar los nombres de los m��dulos en lugar de sus id
         
-        $crud->columns('fecha', 'hora', 'finca', 'supervisor', 'cultivo', 'lote', 'modulos', 'operario', 'subtarea' );
+        $crud->columns('fecha', 'hora', 'finca', 'supervisor', 'cultivo', 'lote', 'modulos', 'operario', 'estado_trabajador', 'subtarea' );
         
         $filtro_fecha_am = $this->input->get('fechaDesde');
 
@@ -63,7 +64,8 @@ class AM extends Public_controller {
             if($this->uri->segment(4) === "fecha") {
                 $filtro_fecha_am = $this->uri->segment(5);
             } else {
-                $filtro_fecha_am = date("Y-m-d", strtotime($filtro_fecha_am) );
+                // Sin fecha (el enlace del menu) se buscaba en 1970 y salia vacio.
+                $filtro_fecha_am = date("Y-m-d");
                 $filtro_fecha_am = strval($filtro_fecha_am);
                 // $crud->where('fecha', $filtro_fecha_am);       
             }
@@ -71,7 +73,7 @@ class AM extends Public_controller {
                 
         $state = $crud->getState();
 
-        if ($state == 'export' || $state == 'print') {
+        if ($state == 'export') {
             
             if ($this->uri->segment(4) === "fechaDesde") {
                 $reportDate = $this->uri->segment(5);
@@ -97,10 +99,14 @@ class AM extends Public_controller {
 
         }
 
+        acceso_crud($crud, 'vw_lfp_reporte_am_base', '{t}.id_finca = {f}', 'operario');
+        filtros_aplicar($crud, 'am');
+
         $output = $crud->render();
 
         $data_view['title'] = 'Reporte AM';
         $data['listadoFincas'] = $this->fincas_model->getFincasCombobox();
+        $data['filtros'] = filtros_datos('am', $crud);
         
         $output->data = $data;
         
